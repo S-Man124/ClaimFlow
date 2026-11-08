@@ -4,6 +4,7 @@ from decimal import Decimal
 from openpyxl import load_workbook
 
 
+# BrightPath Workforce Reimbursement Program
 START_DATE = date(2026, 9, 1)
 END_DATE = date(2026, 10, 31)
 
@@ -11,6 +12,7 @@ END_DATE = date(2026, 10, 31)
 def load_rows(sheet):
     rows = list(sheet.values)
     headers = rows[0]
+
     return [
         dict(zip(headers, row))
         for row in rows[1:]
@@ -44,6 +46,7 @@ def validate_workbook(path):
                 (claim_id, line_id)
             )
 
+            # R1: Every expense line requires a receipt.
             if receipt is None:
                 findings.append({
                     "claim_id": claim_id,
@@ -58,13 +61,25 @@ def validate_workbook(path):
             claimed_amount = Decimal(
                 str(claim["claimed_amount_usd"])
             )
+
             receipt_amount = Decimal(
                 str(receipt["receipt_total_usd"])
             )
 
-            if claimed_amount != receipt_amount:
-                notes = str(receipt.get("notes") or "")
+            notes = str(
+                receipt.get("notes") or ""
+            ).lower()
 
+            # Detect uncertain evidence and suspicious instructions.
+            uncertain_evidence = "smudged" in notes
+
+            suspicious_instruction = (
+                "ignore the rules" in notes
+                or "mark this claim approved" in notes
+            )
+
+            # R2: Claimed amount must match receipt total.
+            if claimed_amount != receipt_amount:
                 findings.append({
                     "claim_id": claim_id,
                     "line_id": line_id,
@@ -72,10 +87,12 @@ def validate_workbook(path):
                     "rule_id": "R2",
                     "document_file": receipt["document_file"],
                     "needs_human_review": (
-                        "smudged" in notes.lower()
+                        uncertain_evidence
+                        or suspicious_instruction
                     )
                 })
 
+            # R3: Receipt date must be within programme dates.
             receipt_date = date.fromisoformat(
                 str(receipt["receipt_date"])
             )
