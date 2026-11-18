@@ -35,12 +35,21 @@ PERMISSIONS = {
 }
 
 
+
 def has_permission(role: str, action: str) -> bool:
-    """Deny access unless the role and action are allowed."""
+    """Deny access unless role and action are explicitly allowed."""
+
+    if not isinstance(role, str):
+        return False
+
+    if not isinstance(action, str):
+        return False
+
     try:
         valid_role = Role(role)
         valid_action = Action(action)
-    except ValueError:
+    except (ValueError, TypeError):
         return False
 
-    return valid_action in PERMISSIONS[valid_role]
+    return valid_action in PERMISSIONS.get(valid_role, set())
+

@@ -3,9 +3,11 @@
 
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 
 from app.claimflow_pipeline import run_pipeline
+
+from app.security.api_access import require_demo_api_key
 
 
 app = FastAPI(
@@ -29,7 +31,10 @@ def health():
     }
 
 
-@app.get("/api/v1/demo/results")
+@app.get(
+    "/api/v1/demo/results",
+    dependencies=[Depends(require_demo_api_key)],
+)
 def demo_results():
     """Read the local synthetic dataset for development only."""
 
