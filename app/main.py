@@ -45,3 +45,8 @@ def demo_results():
         )
 
     return run_pipeline(DATA_FILE)
+
+
+from app.findings_api import router as findings_router  # noqa: E402
+
+app.include_router(findings_router)
