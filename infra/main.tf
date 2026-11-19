@@ -169,6 +169,7 @@ resource "google_cloud_run_v2_service_iam_member" "public" {
 # Receives access logs for the documents bucket
 resource "google_storage_bucket" "access_logs" {
   #checkov:skip=CKV_GCP_62: This is the log destination; logging it would be circular.
+  #checkov:skip=CKV_GCP_78: Log objects are write-once, so versioning adds no protection and would keep expired logs beyond the 90-day delete rule.
   name                        = "${var.project_id}-claimflow-access-logs"
   location                    = var.region
   uniform_bucket_level_access = true
