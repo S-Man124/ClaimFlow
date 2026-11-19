@@ -32,6 +32,7 @@ resource "google_project_iam_member" "run_firestore" {
 }
 
 resource "google_artifact_registry_repository" "images" {
+  #checkov:skip=CKV_GCP_84: Google-managed encryption is accepted for the synthetic-data demo; a customer-managed key needs Cloud KMS and is a production decision for the security review.
   location      = var.region
   repository_id = "claimflow"
   format        = "DOCKER"
@@ -48,6 +49,10 @@ resource "google_storage_bucket" "docs" {
 
   versioning {
     enabled = true
+  }
+
+  logging {
+    log_bucket = google_storage_bucket.access_logs.name
   }
 
   depends_on = [google_project_service.apis]
@@ -159,4 +164,32 @@ resource "google_cloud_run_v2_service_iam_member" "public" {
   location = google_cloud_run_v2_service.api.location
   role     = "roles/run.invoker"
   member   = "allUsers"
+}
+
+# Receives access logs for the documents bucket
+resource "google_storage_bucket" "access_logs" {
+  #checkov:skip=CKV_GCP_62: This is the log destination; logging it would be circular.
+  name                        = "${var.project_id}-claimflow-access-logs"
+  location                    = var.region
+  uniform_bucket_level_access = true
+  public_access_prevention    = "enforced"
+  force_destroy               = false
+
+  lifecycle_rule {
+    condition {
+      age = 90
+    }
+    action {
+      type = "Delete"
+    }
+  }
+
+  depends_on = [google_project_service.apis]
+}
+
+# Lets Cloud Storage write its access logs into that bucket
+resource "google_storage_bucket_iam_member" "log_writer" {
+  bucket = google_storage_bucket.access_logs.name
+  role   = "roles/storage.objectCreator"
+  member = "group:cloud-storage-analytics@google.com"
 }
