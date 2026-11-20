@@ -54,3 +54,12 @@ def list_findings(claim_id: str | None = None) -> list[dict]:
         item.setdefault("state", "open")
         findings.append(item)
     return findings
+
+
+def list_by_claim(collection: str, claim_id: str) -> list[dict]:
+    from google.cloud.firestore_v1.base_query import FieldFilter
+
+    query = get_db().collection(collection).where(
+        filter=FieldFilter("claim_id", "==", claim_id)
+    )
+    return [doc.to_dict() for doc in query.stream()]
