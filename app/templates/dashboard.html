@@ -1,0 +1,454 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ClaimFlow | Reviewer Dashboard</title>
+    <style>
+        :root {
+            font-family: Arial, sans-serif;
+            color: #17243b;
+            background: #f3f6fb;
+        }
+
+        * { box-sizing: border-box; }
+
+        body { margin: 0; }
+
+        header {
+            background: #142744;
+            color: white;
+            padding: 24px 6%;
+        }
+
+        header h1 { margin: 0 0 6px; }
+
+        header p { margin: 0; color: #cbd7e8; }
+
+        main {
+            max-width: 1200px;
+            margin: 32px auto;
+            padding: 0 20px;
+        }
+
+        .notice {
+            padding: 14px;
+            background: #fff7e5;
+            border-left: 4px solid #d6a23a;
+            border-radius: 6px;
+            margin-bottom: 24px;
+        }
+
+        .metrics {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 16px;
+            margin-bottom: 28px;
+        }
+
+        .metric, section {
+            background: white;
+            padding: 22px;
+            border-radius: 10px;
+            box-shadow: 0 2px 8px #14274412;
+        }
+
+        .metric strong {
+            display: block;
+            font-size: 32px;
+            margin-top: 8px;
+        }
+
+        section { margin-bottom: 24px; }
+
+        h2 { margin-top: 0; font-size: 20px; }
+
+        .table-wrap { overflow-x: auto; }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        th, td {
+            padding: 12px;
+            text-align: left;
+            border-bottom: 1px solid #e6eaf0;
+            vertical-align: top;
+        }
+
+        th { background: #f3f6fb; }
+
+        .tag {
+            display: inline-block;
+            background: #fff0d4;
+            color: #805200;
+            padding: 5px 9px;
+            border-radius: 5px;
+        }
+
+        .muted { color: #637087; }
+
+
+        /* PDF receipt inspection form */
+
+        .receipt-form {
+            display: grid;
+            gap: 18px;
+            max-width: 620px;
+            margin-top: 22px;
+        }
+
+        .form-group {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .form-group label {
+            font-size: 14px;
+            font-weight: 600;
+            color: #17243b;
+        }
+
+        .form-group input {
+            width: 100%;
+            padding: 12px 14px;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            font: inherit;
+            background: #ffffff;
+        }
+
+        .form-group input:focus {
+            outline: 2px solid #3266a8;
+            outline-offset: 2px;
+        }
+
+        .form-group input[type="file"] {
+            cursor: pointer;
+            background: #f8fafc;
+        }
+
+        .inspect-button {
+            padding: 13px 24px;
+            background: #142744;
+            color: #ffffff;
+            border: none;
+            border-radius: 8px;
+            font-size: 15px;
+            font-weight: 600;
+            cursor: pointer;
+            justify-self: start;
+        }
+
+        .inspect-button:hover {
+            background: #254b7a;
+        }
+
+
+        /* Receipt inspection results */
+
+        .inspection-error {
+            border-left: 4px solid #b42318;
+            background: #fff1f0;
+            color: #8b1e17;
+        }
+
+        .inspection-results {
+            border-top: 4px solid #3266a8;
+        }
+
+        .inspection-results h3 {
+            margin-top: 24px;
+            font-size: 16px;
+        }
+
+        .inspection-observation {
+            padding: 14px;
+            margin-top: 12px;
+            background: #fff7e5;
+            border-left: 4px solid #d6a23a;
+            border-radius: 6px;
+        }
+
+        .review-clear {
+            display: inline-block;
+            padding: 5px 9px;
+            border-radius: 5px;
+            background: #e8f5ec;
+            color: #246b3b;
+            font-weight: 600;
+        }
+
+        @media (max-width: 700px) {
+            .metrics { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>ClaimFlow</h1>
+        <p>Reimbursement Validation &amp; Security Review</p>
+        <form method="post" action="/logout" style="margin-top: 12px;">
+            <button
+                type="submit"
+                style="
+                    background: #ffffff;
+                    color: #102a43;
+                    border: none;
+                    border-radius: 6px;
+                    padding: 10px 18px;
+                    font-weight: bold;
+                    cursor: pointer;
+                "
+            >
+                Sign out
+            </button>
+        </form>
+
+        <input
+            type="hidden"
+            name="csrf_token"
+            value="{{ csrf_token }}"
+        >
+
+    </header>
+
+    <main>
+        <div class="notice">
+            <strong>Development demonstration</strong>
+            <p>
+                Synthetic claims only. Validation findings are not
+                approval or rejection decisions. Human review is required.
+            </p>
+        </div>
+
+        <div class="metrics">
+            <div class="metric">
+                Validation findings
+                <strong>{{ findings | length }}</strong>
+            </div>
+            <div class="metric">
+                Security observations
+                <strong>{{ security_observations | length }}</strong>
+            </div>
+            <div class="metric">
+                Audit events
+                <strong>{{ audit_events | length }}</strong>
+            </div>
+        </div>
+
+
+        <section>
+            <h2>Inspect a PDF Receipt</h2>
+
+            <p class="muted">
+                Upload a synthetic PDF receipt for ClaimFlow security inspection.
+                Maximum file size: 5 MB.
+            </p>
+
+            
+            <form
+                class="receipt-form"
+                method="post"
+                action="/dashboard/receipts/inspect"
+                enctype="multipart/form-data"
+            >
+                <input
+                    type="hidden"
+                    name="csrf_token"
+                    value="{{ csrf_token }}"
+                >
+
+                <div class="form-group">
+                    <label for="claim_id">Claim ID</label>
+                    <input
+                        type="text"
+                        id="claim_id"
+                        name="claim_id"
+                        placeholder="e.g. C10"
+                        maxlength="100"
+                        required
+                    >
+                </div>
+
+                <div class="form-group">
+                    <label for="line_id">Line ID</label>
+                    <input
+                        type="text"
+                        id="line_id"
+                        name="line_id"
+                        placeholder="e.g. C10-L1"
+                        maxlength="100"
+                        required
+                    >
+                </div>
+
+                <div class="form-group">
+                    <label for="receipt_file">PDF Receipt</label>
+                    <input
+                        type="file"
+                        id="receipt_file"
+                        name="file"
+                        accept=".pdf,application/pdf"
+                        required
+                    >
+                </div>
+
+                <button class="inspect-button" type="submit">
+                    Inspect Receipt
+                </button>
+            </form>
+
+        </section>
+
+
+        {% if inspection_error is defined and inspection_error %}
+        <section class="inspection-error" role="alert">
+            <h2>Receipt Inspection Failed</h2>
+            <p>{{ inspection_error }}</p>
+        </section>
+        {% endif %}
+
+        {% if inspection_result is defined and inspection_result %}
+        <section class="inspection-results">
+            <h2>Receipt Inspection Results</h2>
+
+            <p>
+                <strong>Claim:</strong>
+                {{ inspection_result.claim_id }}
+            </p>
+
+            <p>
+                <strong>Line:</strong>
+                {{ inspection_result.line_id }}
+            </p>
+
+            <p>
+                <strong>Document:</strong>
+                {{ inspection_result.document_file }}
+            </p>
+
+            <p>
+                <strong>Pages:</strong>
+                {{ inspection_result.page_count }}
+            </p>
+
+            <p>
+                <strong>Human review required:</strong>
+
+                {% if inspection_result.needs_human_review %}
+                    <span class="tag">Yes — Review required</span>
+                {% else %}
+                    <span class="review-clear">No</span>
+                {% endif %}
+            </p>
+
+            <h3>Security Observations</h3>
+
+            {% for observation in inspection_result.security_observations %}
+                <div class="inspection-observation">
+                    <strong>{{ observation.rule_id }}</strong>
+                    <p>{{ observation.message }}</p>
+                </div>
+            {% else %}
+                <p>No suspicious instructions detected.</p>
+            {% endfor %}
+
+            <h3>Inspection Audit Events</h3>
+
+            {% for event in inspection_result.audit_events %}
+                <p>
+                    <strong>{{ event.event_type }}</strong>
+                    — {{ event.timestamp }}
+                </p>
+            {% else %}
+                <p>No inspection audit events.</p>
+            {% endfor %}
+        </section>
+        {% endif %}
+
+
+        <section>
+            <h2>Validation Findings</h2>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Claim</th>
+                            <th>Line</th>
+                            <th>Issue</th>
+                            <th>Rule</th>
+                            <th>Document</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in findings %}
+                        <tr>
+                            <td>{{ item.claim_id }}</td>
+                            <td>{{ item.line_id }}</td>
+                            <td>{{ item.error_type | replace('_', ' ') }}</td>
+                            <td>{{ item.rule_id }}</td>
+                            <td>{{ item.document_file or 'Not provided' }}</td>
+                        </tr>
+                        {% else %}
+                        <tr>
+                            <td colspan="5">No validation findings.</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section>
+            <h2>Security Observations</h2>
+            {% for item in security_observations %}
+            <p>
+                <span class="tag">{{ item.rule_id }}</span>
+                <strong>{{ item.claim_id }} / {{ item.line_id }}</strong>
+            </p>
+            <p>{{ item.message }}</p>
+            <p class="muted">
+                Human review required:
+                {{ 'Yes' if item.needs_human_review else 'No' }}
+            </p>
+            {% else %}
+            <p>No security observations.</p>
+            {% endfor %}
+        </section>
+
+        <section>
+            <h2>Audit Events</h2>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Time (UTC)</th>
+                            <th>Claim</th>
+                            <th>Event</th>
+                            <th>Actor</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for event in audit_events %}
+                        <tr>
+                            <td>{{ event.timestamp }}</td>
+                            <td>{{ event.claim_id }}</td>
+                            <td>{{ event.event_type }}</td>
+                            <td>{{ event.actor_id }}</td>
+                        </tr>
+                        {% else %}
+                        <tr>
+                            <td colspan="4">No audit events.</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+</body>
+</html>

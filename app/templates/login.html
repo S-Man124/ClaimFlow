@@ -1,0 +1,110 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ClaimFlow | Demo Login</title>
+    <style>
+        * { box-sizing: border-box; }
+
+        body {
+            margin: 0;
+            min-height: 100vh;
+            display: grid;
+            place-items: center;
+            padding: 24px;
+            font-family: Arial, sans-serif;
+            background: #f1f5f9;
+            color: #172033;
+        }
+
+        .login-card {
+            width: 100%;
+            max-width: 420px;
+            padding: 32px;
+            background: white;
+            border-radius: 14px;
+            box-shadow: 0 12px 36px rgba(0, 0, 0, 0.08);
+        }
+
+        h1 {
+            margin-bottom: 8px;
+            color: #102a43;
+        }
+
+        p {
+            color: #526477;
+            line-height: 1.5;
+        }
+
+        label {
+            display: block;
+            margin: 24px 0 8px;
+            font-weight: bold;
+        }
+
+        input {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid #b8c4d0;
+            border-radius: 8px;
+            font-size: 16px;
+        }
+
+        button {
+            width: 100%;
+            margin-top: 20px;
+            padding: 13px;
+            border: 0;
+            border-radius: 8px;
+            background: #102a43;
+            color: white;
+            font-size: 16px;
+            cursor: pointer;
+        }
+
+        button:hover {
+            background: #1b4965;
+        }
+
+        .notice {
+            margin-top: 20px;
+            font-size: 13px;
+        }
+
+        .error {
+            color: #b42318;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <main class="login-card">
+        <h1>ClaimFlow</h1>
+        <p>Reimbursement Validation Dashboard</p>
+
+        <form method="post" action="/login">
+            <label for="api_key">Development access key</label>
+            <input
+                type="password"
+                id="api_key"
+                name="api_key"
+                required
+                autocomplete="off"
+            >
+
+            <button type="submit">Sign in</button>
+        </form>
+
+        {% if error %}
+        <p class="error" role="alert">{{ error }}</p>
+        {% endif %}
+
+        <p class="notice">
+            Local demonstration only. Use synthetic claim data.
+            Do not enter production credentials.
+        </p>
+    </main>
+</body>
+</html>

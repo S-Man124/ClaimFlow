@@ -2,6 +2,8 @@
 """ClaimFlow local development API."""
 
 import tempfile
+import os
+import secrets
 from pathlib import Path
 
 from fastapi import (
@@ -11,6 +13,18 @@ from fastapi import (
     Form,
     HTTPException,
     UploadFile,
+    Request,
+)
+
+from fastapi.templating import Jinja2Templates
+from fastapi.responses import RedirectResponse
+from app.security.browser_session import (
+    COOKIE_NAME,
+    SESSION_LIFETIME_SECONDS,
+    create_browser_session,
+    require_browser_session,
+    create_csrf_token,
+    verify_csrf_token,
 )
 
 from app.claimflow_pipeline import run_pipeline
@@ -21,6 +35,7 @@ from app.receipt_extraction import (
 from app.receipt_worker import extract_receipt_with_timeout
 from app.security.api_access import require_demo_api_key
 from app.security.security_checks import check_document_security
+from app.receipt_inspection import inspect_receipt
 
 
 app = FastAPI(
@@ -35,6 +50,10 @@ DATA_FILE = (
     / "ClaimFlow_Synthetic_Claims.xlsx"
 )
 
+templates = Jinja2Templates(
+    directory=str(Path(__file__).resolve().parent / "templates")
+)
+
 
 @app.get("/health")
 def health():
@@ -43,6 +62,166 @@ def health():
         "service": "ClaimFlow",
     }
 
+
+@app.get("/login")
+def login_page(request: Request):
+    """Display the local development login page."""
+    response = templates.TemplateResponse(
+        request=request,
+        name="login.html",
+        context={"error": None},
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.post("/login")
+def login(
+    request: Request,
+    api_key: str = Form(...),
+):
+    """Authenticate a local demo user."""
+    expected_key = os.getenv("CLAIMFLOW_DEMO_API_KEY")
+
+    if not expected_key:
+        raise HTTPException(
+            status_code=503,
+            detail="Demo access is not configured",
+        )
+
+    if not secrets.compare_digest(api_key, expected_key):
+        response = templates.TemplateResponse(
+            request=request,
+            name="login.html",
+            context={"error": "Invalid development access key"},
+            status_code=401,
+        )
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    response = RedirectResponse(
+        url="/dashboard",
+        status_code=303,
+    )
+
+    response.set_cookie(
+        key=COOKIE_NAME,
+        value=create_browser_session(),
+        max_age=SESSION_LIFETIME_SECONDS,
+        httponly=True,
+        secure=False,  # Local HTTP development only
+        samesite="strict",
+        path="/",
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.post("/logout")
+def logout(
+    request: Request,
+    csrf_token: str = Form(default=""),
+):
+    """Clear the local browser session after CSRF verification."""
+
+    verify_csrf_token(request, csrf_token)
+
+    response = RedirectResponse(
+        url="/login",
+        status_code=303,
+    )
+    response.delete_cookie(
+        key=COOKIE_NAME,
+        path="/",
+        samesite="strict",
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.get(
+    "/dashboard",
+    dependencies=[Depends(require_browser_session)],
+)
+def dashboard(request: Request):
+    """Render the local synthetic reimbursement dashboard."""
+
+    if not DATA_FILE.is_file():
+        raise HTTPException(
+            status_code=503,
+            detail="Synthetic demo dataset is unavailable",
+        )
+
+    results = run_pipeline(DATA_FILE)
+
+    response = templates.TemplateResponse(
+        request=request,
+        name="dashboard.html",
+        context={
+            **results,
+            "csrf_token": create_csrf_token(request),
+        },
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.post(
+    "/dashboard/receipts/inspect",
+    dependencies=[Depends(require_browser_session)],
+)
+def inspect_receipt_from_dashboard(
+    request: Request,
+    claim_id: str = Form(..., min_length=1, max_length=100),
+    line_id: str = Form(..., min_length=1, max_length=100),
+    csrf_token: str = Form(default=""),
+    file: UploadFile = File(...),
+):
+    """Inspect a synthetic PDF through the authenticated dashboard."""
+
+    try:
+        # Reject cross-site form submissions.
+        verify_csrf_token(request, csrf_token)
+
+        # Reuse the same inspection engine as the API.
+        try:
+            inspection_result = inspect_receipt(
+                claim_id=claim_id,
+                line_id=line_id,
+                filename=file.filename,
+                file_stream=file.file,
+            )
+            inspection_error = None
+
+        except HTTPException as exc:
+            inspection_result = None
+            inspection_error = exc.detail
+
+        # Reload the existing synthetic dashboard findings.
+        if not DATA_FILE.is_file():
+            raise HTTPException(
+                status_code=503,
+                detail="Synthetic demo dataset is unavailable",
+            )
+
+        results = run_pipeline(DATA_FILE)
+
+        response = templates.TemplateResponse(
+            request=request,
+            name="dashboard.html",
+            context={
+                **results,
+                "csrf_token": create_csrf_token(request),
+                "inspection_result": inspection_result,
+                "inspection_error": inspection_error,
+            },
+
+        )
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    finally:
+        file.file.close()
 
 @app.get(
     "/api/v1/demo/results",
@@ -64,6 +243,7 @@ def demo_results():
     "/api/v1/receipts/inspect",
     dependencies=[Depends(require_demo_api_key)],
 )
+
 def inspect_uploaded_receipt(
     claim_id: str = Form(..., min_length=1, max_length=100),
     line_id: str = Form(..., min_length=1, max_length=100),
@@ -71,72 +251,12 @@ def inspect_uploaded_receipt(
 ):
     """Inspect an uploaded PDF receipt for suspicious instructions."""
 
-    # Validate the client-supplied filename.
-    filename = file.filename
-
-    if (
-        not filename
-        or len(filename) > 150
-        or "/" in filename
-        or "\\" in filename
-        or any(ord(char) < 32 or ord(char) == 127 for char in filename)
-        or not filename.lower().endswith(".pdf")
-    ):
-        file.file.close()
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid or unsupported PDF filename",
-        )
-
     try:
-        # Create an isolated temporary directory for the uploaded file.
-        with tempfile.TemporaryDirectory(prefix="claimflow_") as directory:
-            pdf_path = Path(directory) / "receipt.pdf"
-
-            # Read the upload in bounded chunks.
-            total_bytes = 0
-
-            with pdf_path.open("wb") as destination:
-                while chunk := file.file.read(64 * 1024):
-                    total_bytes += len(chunk)
-
-                    if total_bytes > MAX_PDF_SIZE_BYTES:
-                        raise HTTPException(
-                            status_code=413,
-                            detail="PDF exceeds the 5 MB size limit",
-                        )
-
-                    destination.write(chunk)
-
-            # Extract text using our timeout-protected worker.
-            extraction = extract_receipt_with_timeout(pdf_path)
-
-            # Apply ClaimFlow Rule R7 security inspection.
-            security_result = check_document_security(
-                claim_id=claim_id,
-                line_id=line_id,
-                document_file=filename,
-                document_text=extraction["text"],
-            )
-
-            return {
-                "claim_id": claim_id,
-                "line_id": line_id,
-                "document_file": filename,
-                "page_count": extraction["page_count"],
-                "security_observations": security_result["observations"],
-                "audit_events": security_result["audit_events"],
-                "needs_human_review": (
-                    extraction["needs_human_review"]
-                    or bool(security_result["observations"])
-                ),
-            }
-
-    except ReceiptExtractionError as exc:
-        raise HTTPException(
-            status_code=422,
-            detail=str(exc),
-        ) from exc
-
+        return inspect_receipt(
+            claim_id=claim_id,
+            line_id=line_id,
+            filename=file.filename,
+            file_stream=file.file,
+        )
     finally:
         file.file.close()

@@ -12,9 +12,13 @@ from app.main import app
 
 class APITests(unittest.TestCase):
 
-    @classmethod
-    def setUpClass(cls):
-        cls.client = TestClient(app)
+    def setUp(self):
+        """Create an isolated client for every test."""
+        self.client = TestClient(app)
+
+    def tearDown(self):
+        """Close the client after each test."""
+        self.client.close()
 
     def test_health_endpoint(self):
         response = self.client.get("/health")
@@ -223,6 +227,306 @@ class APITests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 400)
 
+    def login_demo_user(self):
+        """Log in using the local development access key."""
+        with patch.dict(
+            os.environ,
+            {"CLAIMFLOW_DEMO_API_KEY": "test-secret-key"},
+        ):
+            return self.client.post(
+                "/login",
+                data={"api_key": "test-secret-key"},
+                follow_redirects=False,
+            )
+
+
+    def test_dashboard_rejects_missing_session(self):
+        """Reject dashboard access without a session cookie."""
+        with patch.dict(
+            os.environ,
+            {"CLAIMFLOW_DEMO_API_KEY": "test-secret-key"},
+        ):
+            response = self.client.get("/dashboard")
+
+        self.assertEqual(response.status_code, 401)
+
+    def test_dashboard_rejects_invalid_session(self):
+        """Reject a malformed browser session cookie."""
+        self.client.cookies.set(
+            "claimflow_demo_session",
+            "invalid.session",
+        )
+
+        with patch.dict(
+            os.environ,
+            {"CLAIMFLOW_DEMO_API_KEY": "test-secret-key"},
+        ):
+            response = self.client.get("/dashboard")
+
+        self.assertEqual(response.status_code, 401)
+
+
+    def test_login_accepts_valid_key(self):
+        response = self.login_demo_user()
+
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers["location"], "/dashboard")
+        self.assertIn(
+            "claimflow_demo_session",
+            response.headers["set-cookie"],
+        )
+
+    def test_login_rejects_wrong_key(self):
+        with patch.dict(
+            os.environ,
+            {"CLAIMFLOW_DEMO_API_KEY": "test-secret-key"},
+        ):
+            response = self.client.post(
+                "/login",
+                data={"api_key": "wrong-key"},
+            )
+
+        self.assertEqual(response.status_code, 401)
+        self.assertIn(
+            "Invalid development access key",
+            response.text,
+        )
+
+    def test_dashboard_returns_html(self):
+        self.login_demo_user()
+
+        with patch.dict(
+            os.environ,
+            {"CLAIMFLOW_DEMO_API_KEY": "test-secret-key"},
+        ):
+            response = self.client.get("/dashboard")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("text/html", response.headers["content-type"])
+        self.assertIn("ClaimFlow", response.text)
+
+    def test_dashboard_displays_validation_sections(self):
+        self.login_demo_user()
+
+        with patch.dict(
+            os.environ,
+            {"CLAIMFLOW_DEMO_API_KEY": "test-secret-key"},
+        ):
+            response = self.client.get("/dashboard")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Validation Findings", response.text)
+        self.assertIn("Security Observations", response.text)
+        self.assertIn("Audit Events", response.text)
+
+    def test_dashboard_displays_pipeline_results(self):
+        self.login_demo_user()
+
+        with patch.dict(
+            os.environ,
+            {"CLAIMFLOW_DEMO_API_KEY": "test-secret-key"},
+        ):
+            response = self.client.get("/dashboard")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("C03", response.text)
+        self.assertIn("missing receipt", response.text)
+        self.assertIn("C10", response.text)
+        self.assertIn("SUSPICIOUS_DOCUMENT_DETECTED", response.text)
+
+
+    def test_logout_clears_session(self):
+        self.login_demo_user()
+
+        with patch.dict(
+            os.environ,
+            {"CLAIMFLOW_DEMO_API_KEY": "test-secret-key"},
+        ):
+            dashboard = self.client.get("/dashboard")
+            self.assertEqual(dashboard.status_code, 200)
+
+            # Retrieve the session-bound token from the rendered form.
+            import re
+            import html
+
+            match = re.search(
+                r'name="csrf_token"\s+value="([^"]+)"',
+                dashboard.text,
+            )
+            self.assertIsNotNone(match)
+            csrf_token = html.unescape(match.group(1))
+
+            response = self.client.post(
+                "/logout",
+                data={"csrf_token": csrf_token},
+                follow_redirects=False,
+            )
+            dashboard_response = self.client.get("/dashboard")
+
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers["location"], "/login")
+        self.assertEqual(dashboard_response.status_code, 401)
+
+    def test_logout_rejects_missing_csrf_token(self):
+        self.login_demo_user()
+
+        with patch.dict(
+            os.environ,
+            {"CLAIMFLOW_DEMO_API_KEY": "test-secret-key"},
+        ):
+            response = self.client.post("/logout")
+            dashboard_response = self.client.get("/dashboard")
+
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(dashboard_response.status_code, 200)
+
+    def test_logout_rejects_invalid_csrf_token(self):
+        self.login_demo_user()
+
+        with patch.dict(
+            os.environ,
+            {"CLAIMFLOW_DEMO_API_KEY": "test-secret-key"},
+        ):
+            response = self.client.post(
+                "/logout",
+                data={"csrf_token": "invalid-token"},
+            )
+            dashboard_response = self.client.get("/dashboard")
+
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(dashboard_response.status_code, 200)
+
+
+    def test_dashboard_receipt_upload_succeeds(self):
+        self.login_demo_user()
+
+        pdf_buffer = BytesIO()
+        pdf = canvas.Canvas(pdf_buffer)
+        pdf.drawString(72, 720, "Synthetic receipt for testing")
+        pdf.save()
+
+        with patch.dict(
+            os.environ,
+            {"CLAIMFLOW_DEMO_API_KEY": "test-secret-key"},
+        ):
+            dashboard = self.client.get("/dashboard")
+            self.assertEqual(dashboard.status_code, 200)
+
+            import re
+            match = re.search(
+                r'name="csrf_token"\s+value="([^"]+)"',
+                dashboard.text,
+            )
+            self.assertIsNotNone(match)
+            csrf_token = match.group(1)
+
+            response = self.client.post(
+                "/dashboard/receipts/inspect",
+                data={
+                    "claim_id": "C10",
+                    "line_id": "C10-L1",
+                    "csrf_token": csrf_token,
+                },
+                files={
+                    "file": (
+                        "synthetic_receipt.pdf",
+                        pdf_buffer.getvalue(),
+                        "application/pdf",
+                    ),
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Receipt Inspection Results", response.text)
+        self.assertIn("synthetic_receipt.pdf", response.text)
+
+    def test_dashboard_receipt_upload_rejects_invalid_csrf(self):
+        self.login_demo_user()
+
+        with patch.dict(
+            os.environ,
+            {"CLAIMFLOW_DEMO_API_KEY": "test-secret-key"},
+        ):
+            response = self.client.post(
+                "/dashboard/receipts/inspect",
+                data={
+                    "claim_id": "C10",
+                    "line_id": "C10-L1",
+                    "csrf_token": "invalid-token",
+                },
+                files={
+                    "file": (
+                        "receipt.pdf",
+                        b"%PDF-1.4",
+                        "application/pdf",
+                    ),
+                },
+            )
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_dashboard_receipt_upload_requires_login(self):
+        with patch.dict(
+            os.environ,
+            {"CLAIMFLOW_DEMO_API_KEY": "test-secret-key"},
+        ):
+            response = self.client.post(
+                "/dashboard/receipts/inspect",
+                data={
+                    "claim_id": "C10",
+                    "line_id": "C10-L1",
+                    "csrf_token": "invalid-token",
+                },
+                files={
+                    "file": (
+                        "receipt.pdf",
+                        b"%PDF-1.4",
+                        "application/pdf",
+                    ),
+                },
+            )
+
+        self.assertEqual(response.status_code, 401)
+
+
+    def test_dashboard_receipt_upload_displays_invalid_pdf_error(self):
+        self.login_demo_user()
+
+        with patch.dict(
+            os.environ,
+            {"CLAIMFLOW_DEMO_API_KEY": "test-secret-key"},
+        ):
+            dashboard = self.client.get("/dashboard")
+            self.assertEqual(dashboard.status_code, 200)
+
+            import re
+
+            match = re.search(
+                r'name="csrf_token"\s+value="([^"]+)"',
+                dashboard.text,
+            )
+            self.assertIsNotNone(match)
+
+            response = self.client.post(
+                "/dashboard/receipts/inspect",
+                data={
+                    "claim_id": "C10",
+                    "line_id": "C10-L1",
+                    "csrf_token": match.group(1),
+                },
+                files={
+                    "file": (
+                        "invalid_receipt.pdf",
+                        b"This is not a real PDF document.",
+                        "application/pdf",
+                    ),
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Receipt Inspection Failed", response.text)
+        self.assertNotIn("Receipt Inspection Results", response.text)
+        self.assertIn("Inspect a PDF Receipt", response.text)
 
 if __name__ == "__main__":
     unittest.main()
