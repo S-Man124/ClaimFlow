@@ -1,14 +1,14 @@
-
 """ClaimFlow local development API."""
 
+import os
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException
 
 from app.claimflow_pipeline import run_pipeline
-
+from app.config import DATA_FILE
+from app.findings_api import router as findings_router
 from app.security.api_access import require_demo_api_key
-
 
 app = FastAPI(
     title="ClaimFlow API",
@@ -16,18 +16,21 @@ app = FastAPI(
     version="0.1.0",
 )
 
-DATA_FILE = (
-    Path(__file__).resolve().parents[1]
-    / "data"
-    / "ClaimFlow_Synthetic_Claims.xlsx"
-)
-
 
 @app.get("/health")
 def health():
+    from app.storage import get_db
+
+    db_ok = True
+    try:
+        next(get_db().collection("_health").limit(1).stream(), None)
+    except Exception:
+        db_ok = False
     return {
-        "status": "healthy",
+        "status": "healthy" if db_ok else "degraded",
         "service": "ClaimFlow",
+        "firestore": "ok" if db_ok else "unreachable",
+        "emulator": os.getenv("FIRESTORE_EMULATOR_HOST") or None,
     }
 
 
@@ -46,7 +49,5 @@ def demo_results():
 
     return run_pipeline(DATA_FILE)
 
-
-from app.findings_api import router as findings_router  # noqa: E402
 
 app.include_router(findings_router)
