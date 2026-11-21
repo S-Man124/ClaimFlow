@@ -39,6 +39,15 @@ def _rows(ws):
             yield dict(zip(header, row))
 
 
+def _money_in(value):
+    """Coerce a workbook cell to float, tolerating blanks, commas, and $."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    return float(str(value).replace(",", "").replace("$", "").strip())
+
+
 def load_claims(path: Path) -> dict:
     """Read claim lines and receipts from the synthetic claims workbook."""
     wb = load_workbook(path, read_only=True, data_only=True)
@@ -54,11 +63,11 @@ def load_claims(path: Path) -> dict:
             {
                 "line_id": r["line_id"],
                 "category": r["category"],
-                "claimed": float(r["claimed_amount_usd"]),
+                "claimed": _money_in(r["claimed_amount_usd"]),
                 "expense_date": _norm(r["expense_date"]),
                 "document_file": r["document_file"] or None,
                 "receipt_total": (
-                    float(rec["receipt_total_usd"]) if rec else None
+                    _money_in(rec["receipt_total_usd"]) if rec else None
                 ),
                 "receipt_date": _norm(rec["receipt_date"]) if rec else None,
             }
@@ -100,15 +109,19 @@ def build_packet(
     lines = {ln["line_id"]: ln for ln in claim["lines"]}
 
     enriched = []
-    for f in sorted(findings, key=lambda x: (x["line_id"], x["rule_id"])):
+    for f in sorted(
+        findings, key=lambda x: (x.get("line_id", ""), x.get("rule_id", ""))
+    ):
         line = lines.get(f["line_id"])
+        state = f.get("state", "open")
         enriched.append(
             {
                 **f,
-                "state": f.get("state", "open"),
+                "state": state,
                 "explanation": f.get("explanation") or _explain(f, line),
                 "owner": f.get("owner") or OWNERS.get(f.get("error_type"), ""),
                 "confidence": f.get("confidence"),
+                "needs_human_review": state in UNRESOLVED_STATES,
             }
         )
 
@@ -124,10 +137,12 @@ def build_packet(
         )
 
     unresolved = [f for f in enriched if f["state"] in UNRESOLVED_STATES]
-    if decisions:
-        status = "reviewed"
+    if unresolved and decisions:
+        status = "reviewed_with_open_findings"
     elif unresolved:
         status = "needs_correction"
+    elif decisions:
+        status = "reviewed"
     else:
         status = "ready_for_review"
 
@@ -163,7 +178,7 @@ def _table(headers, rows) -> str:
         "<tr>" + "".join(f"<td>{_e(c)}</td>" for c in row) + "</tr>"
         for row in rows
     )
-    return f"<table><tr>{head}</tr>{body}</table>"
+    return f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>"
 
 
 def render_html(p: dict) -> str:
@@ -235,7 +250,10 @@ def render_html(p: dict) -> str:
         "padding:.35rem .5rem;text-align:left;vertical-align:top}th{background:"
         "#f0f0f0}.notice{background:#fff7d6;border:1px solid #e0c200;"
         "padding:.6rem .8rem}.status{font-weight:700}"
+        "@media print{h2{page-break-after:avoid}"
+        "tr{page-break-inside:avoid}}"
     )
+    total = f"{p['total_claimed_usd']:.2f}"
     return (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
         f"<title>Reviewer packet {_e(p['claim_id'])}</title>"
@@ -246,7 +264,7 @@ def render_html(p: dict) -> str:
         f"<p>Claim ID: {_e(p['claim_id'])}<br>"
         f"Participant ID: {_e(p['participant_id'])}<br>"
         f"Program: {_e(p['program'])}<br>"
-        f"Total claimed: USD {_e(f'{p['total_claimed_usd']:.2f}')}<br>"
+        f"Total claimed: USD {_e(total)}<br>"
         f"Status: <span class='status'>{_e(p['status'])}</span><br>"
         f"Generated: {_e(p['generated_at'])}</p>"
         f"<h2>Line by line</h2>{lines}"
