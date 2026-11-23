@@ -21,9 +21,26 @@ class APITests(unittest.TestCase):
         self.client.close()
 
     def test_health_endpoint(self):
-        response = self.client.get("/health")
+        with patch("app.storage.get_db") as mock_get_db:
+            mock_get_db.return_value.collection.return_value.limit.return_value.stream.return_value = iter([])
+
+            response = self.client.get("/health")
+
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["status"], "healthy")
+        self.assertEqual(response.json()["firestore"], "ok")
+
+    def test_health_endpoint_firestore_unavailable(self):
+        with patch("app.storage.get_db") as mock_get_db:
+            mock_get_db.side_effect = ConnectionError(
+                "Firestore unavailable"
+            )
+
+            response = self.client.get("/health")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "degraded")
+        self.assertEqual(response.json()["firestore"], "unreachable")
 
     def test_demo_results_endpoint(self):
         with patch.dict(
