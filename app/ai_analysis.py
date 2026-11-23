@@ -79,6 +79,7 @@ def analyze_claim(
                 temperature=0,
                 response_mime_type="application/json",
                 response_schema=AIAnalysis,
+                http_options=types.HttpOptions(timeout=15000),
             ),
         )
 
@@ -100,9 +101,15 @@ def analyze_claim(
             "advisory_only": True,
         }
 
-    except (Exception):
+    except ValidationError:
+        return {"status": "invalid_model_output", "analysis": None}
+    except Exception:
         return {"status": "unavailable", "analysis": None}
 
     finally:
         if owns_client and client is not None:
-            client.close()
+            try:
+                client.close()
+            except Exception:
+                # Cleanup must not override the analysis result.
+                pass
