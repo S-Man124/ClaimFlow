@@ -121,7 +121,7 @@ def build_packet(
                 "explanation": f.get("explanation") or _explain(f, line),
                 "owner": f.get("owner") or OWNERS.get(f.get("error_type"), ""),
                 "confidence": f.get("confidence"),
-                "needs_human_review": state in UNRESOLVED_STATES,
+                "needs_human_review": f.get("needs_human_review", False),
             }
         )
 
