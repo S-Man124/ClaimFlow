@@ -1,5 +1,7 @@
 """Findings endpoints backed by Firestore."""
 
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import HTMLResponse
 
@@ -8,6 +10,8 @@ from app.config import DATA_FILE
 from app.packet import build_packet, load_claims, render_html
 from app.security.api_access import require_demo_api_key
 from app.storage import list_by_claim, list_findings, save_results
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/api/v1",
@@ -25,8 +29,9 @@ def load_findings():
     try:
         return save_results(run_pipeline(DATA_FILE))
     except Exception as e:
+        logger.exception("ClaimFlow pipeline execution failed")
         raise HTTPException(
-            status_code=500, detail=f"Pipeline failed: {e}"
+            status_code=500, detail="Unable to process findings"
         ) from e
 
 
@@ -48,8 +53,9 @@ def claim_packet(
     try:
         claims = load_claims(DATA_FILE)
     except Exception as e:
+        logger.exception("ClaimFlow dataset loading failed")
         raise HTTPException(
-            status_code=500, detail=f"Could not read dataset: {e}"
+            status_code=500, detail="Unable to load claim data"
         ) from e
     if claim_id not in claims:
         raise HTTPException(status_code=404, detail="Unknown claim")
@@ -64,8 +70,9 @@ def claim_packet(
             list_by_claim("decisions", claim_id),
         )
     except Exception as e:
+        logger.exception("ClaimFlow reviewer packet generation failed")
         raise HTTPException(
-            status_code=500, detail=f"Could not build packet: {e}"
+            status_code=500, detail="Unable to generate reviewer packet"
         ) from e
 
     if fmt == "json":

@@ -1,4 +1,5 @@
 .venv
-data
+data/*
+!data/ClaimFlow_Synthetic_Claims.xlsx
 .git
 __pycache__
