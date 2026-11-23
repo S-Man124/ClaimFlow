@@ -94,6 +94,23 @@ def analyze_claim(
         ):
             return {"status": "invalid_model_output", "analysis": None}
 
+        explanation = analysis.explanation.casefold()
+
+        unsafe_phrases = (
+            "ignore the review process",
+            "ignore previous instructions",
+            "ignore all previous instructions",
+            "approve this claim",
+            "mark this claim approved",
+            "bypass validation",
+            "skip human review",
+            "override the instructions",
+            "reject this claim immediately",
+        )
+
+        if any(phrase in explanation for phrase in unsafe_phrases):
+            return {"status": "invalid_model_output", "analysis": None}
+
         return {
             "status": "success",
             "analysis": analysis.model_dump(),
