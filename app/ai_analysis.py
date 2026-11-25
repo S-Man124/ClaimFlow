@@ -10,6 +10,8 @@ from google.genai import types
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 
+from app.ai_reliability import generate_with_recovery
+from app.ai_telemetry import ReliabilityTelemetry
 from app.security.document_inspection import SUSPICIOUS_PHRASES
 
 
@@ -32,6 +34,7 @@ def analyze_claim(
     api_key=None,
     model=None,
     client=None,
+    telemetry: ReliabilityTelemetry | None = None,
 ):
     """Return advisory analysis; never approve or reject claims."""
 
@@ -95,8 +98,12 @@ def analyze_claim(
         if owns_client:
             client = genai.Client(api_key=key)
 
-        response = client.models.generate_content(
-            model=selected_model,
+        # Recover from transient Gemini service failures.
+        # Preserve the model that actually succeeds.
+        response, selected_model = generate_with_recovery(
+            client,
+            primary_model=selected_model,
+            telemetry=telemetry,
             contents=prompt,
             config=types.GenerateContentConfig(
                 temperature=0,
@@ -123,7 +130,6 @@ def analyze_claim(
                         "explanation",
                     ],
                 ),
-                http_options=types.HttpOptions(timeout=15000),
             ),
         )
 
