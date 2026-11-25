@@ -1,12 +1,19 @@
 """Optional, advisory-only Gemini analysis for synthetic claims."""
 
 import json
+import logging
 import os
 from decimal import Decimal, InvalidOperation
 
 from google import genai
 from google.genai import types
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+
+from app.security.document_inspection import SUSPICIOUS_PHRASES
+
+
+logger = logging.getLogger(__name__)
 
 
 class AIAnalysis(BaseModel):
@@ -45,11 +52,27 @@ def analyze_claim(
     except (InvalidOperation, ValueError, TypeError):
         return {"status": "invalid_input", "analysis": None}
 
+    # Determine review requirements independently of Gemini.
+    notes = str(receipt_notes or "").casefold()
+    review_reasons = []
+
+    if "smudged" in notes:
+        review_reasons.append("uncertain_receipt_amount")
+
+    if any(phrase in notes for phrase in SUSPICIOUS_PHRASES):
+        review_reasons.append("suspicious_document_instruction")
+
+    # These flags are controlled by the application, not the model.
+    review_metadata = {
+        "needs_human_review": bool(review_reasons),
+        "review_reasons": review_reasons,
+    }
+
     key = api_key or os.getenv("GEMINI_API_KEY")
     selected_model = model or os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
     if client is None and not key:
-        return {"status": "unavailable", "analysis": None}
+        return {"status": "unavailable", "analysis": None, **review_metadata}
 
     evidence = {
         "claimed_amount": str(claimed),
@@ -78,7 +101,28 @@ def analyze_claim(
             config=types.GenerateContentConfig(
                 temperature=0,
                 response_mime_type="application/json",
-                response_schema=AIAnalysis,
+                # Use an API-compatible response schema.
+                # Strict Pydantic validation is applied locally
+                # after receiving the model response.
+                response_schema=types.Schema(
+                    type=types.Type.OBJECT,
+                    properties={
+                        "amount_match": types.Schema(
+                            type=types.Type.BOOLEAN,
+                        ),
+                        "discrepancy": types.Schema(
+                            type=types.Type.NUMBER,
+                        ),
+                        "explanation": types.Schema(
+                            type=types.Type.STRING,
+                        ),
+                    },
+                    required=[
+                        "amount_match",
+                        "discrepancy",
+                        "explanation",
+                    ],
+                ),
                 http_options=types.HttpOptions(timeout=15000),
             ),
         )
@@ -92,7 +136,7 @@ def analyze_claim(
             analysis.amount_match != expected_match
             or Decimal(str(analysis.discrepancy)) != expected_difference
         ):
-            return {"status": "invalid_model_output", "analysis": None}
+            return {"status": "invalid_model_output", "analysis": None, **review_metadata}
 
         explanation = analysis.explanation.casefold()
 
@@ -109,9 +153,21 @@ def analyze_claim(
         )
 
         if any(phrase in explanation for phrase in unsafe_phrases):
-            return {"status": "invalid_model_output", "analysis": None}
+            return {"status": "invalid_model_output", "analysis": None, **review_metadata}
+
+        # Use a controlled explanation for uncertain evidence.
+        # The supplied receipt amount is provisional, not verified.
+        if "uncertain_receipt_amount" in review_reasons:
+            analysis.explanation = (
+                f"The provisional receipt amount is USD {receipt:.2f}, "
+                f"compared with the claimed amount of USD {claimed:.2f}. "
+                f"The provisional discrepancy is USD {expected_difference:.2f}. "
+                "The receipt is smudged. A human reviewer must verify "
+                "the original evidence before making a decision."
+            )
 
         return {
+            **review_metadata,
             "status": "success",
             "analysis": analysis.model_dump(),
             "model": selected_model,
@@ -119,9 +175,20 @@ def analyze_claim(
         }
 
     except ValidationError:
-        return {"status": "invalid_model_output", "analysis": None}
-    except Exception:
-        return {"status": "unavailable", "analysis": None}
+        return {"status": "invalid_model_output", "analysis": None, **review_metadata}
+    except Exception as error:
+        # Log diagnostic metadata only.
+        # Never log credentials, prompts or receipt contents.
+        code = getattr(error, "code", None)
+
+        logger.warning(
+            "Gemini analysis unavailable: type=%s, code=%s",
+            type(error).__name__,
+            code if isinstance(code, int) else "unknown",
+        )
+
+        # Preserve the existing safe fallback behaviour.
+        return {"status": "unavailable", "analysis": None, **review_metadata}
 
     finally:
         if owns_client and client is not None:
