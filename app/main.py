@@ -175,8 +175,9 @@ def inspect_receipt_from_dashboard(
     line_id: str = Form(..., min_length=1, max_length=100),
     csrf_token: str = Form(default=""),
     file: UploadFile = File(...),
+    ai_authorised: list[str] | None = Form(default=None),
 ):
-    """Inspect a synthetic PDF through the authenticated dashboard."""
+    """Inspect a synthetic PDF with optional advisory AI processing."""
 
     try:
         # Reject cross-site form submissions.
@@ -189,6 +190,8 @@ def inspect_receipt_from_dashboard(
                 line_id=line_id,
                 filename=file.filename,
                 file_stream=file.file,
+                # Require exactly one explicit opt-in value.
+                ai_authorised=(ai_authorised == ["true"]),
             )
             inspection_error = None
 
@@ -246,8 +249,9 @@ def inspect_uploaded_receipt(
     claim_id: str = Form(..., min_length=1, max_length=100),
     line_id: str = Form(..., min_length=1, max_length=100),
     file: UploadFile = File(...),
+    ai_authorised: list[str] | None = Form(default=None),
 ):
-    """Inspect an uploaded PDF receipt for suspicious instructions."""
+    """Inspect a PDF receipt with optional advisory AI processing."""
 
     try:
         return inspect_receipt(
@@ -255,6 +259,8 @@ def inspect_uploaded_receipt(
             line_id=line_id,
             filename=file.filename,
             file_stream=file.file,
+            # Reject ambiguous or duplicate authorisation values.
+            ai_authorised=(ai_authorised == ["true"]),
         )
     finally:
         file.file.close()

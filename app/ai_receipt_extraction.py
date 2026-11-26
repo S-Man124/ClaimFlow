@@ -90,6 +90,9 @@ def extract_receipt_evidence(
         or not document_text.strip()
         or len(document_text) > MAX_EXTRACTED_CHARS
     ):
+        if telemetry is not None:
+            telemetry.finish(outcome="not_attempted")
+
         return {
             "status": "invalid_input",
             "extraction": None,
@@ -126,6 +129,9 @@ def extract_receipt_evidence(
         }
 
     if client is None and not key:
+        if telemetry is not None:
+            telemetry.finish(outcome="not_attempted")
+
         return failure("unavailable", "ai_unavailable")
 
     # Step 4: Treat receipt contents strictly as evidence.
@@ -235,6 +241,16 @@ def extract_receipt_evidence(
         return failure("unavailable", "ai_unavailable")
 
     finally:
+        # Finalise operations that terminated before
+        # the reliability engine recorded an outcome.
+        if telemetry is not None and telemetry.outcome == "pending":
+            telemetry.finish(
+                outcome=(
+                    "unavailable" if telemetry.attempts
+                    else "not_attempted"
+                ),
+            )
+
         # Step 9: Safely release owned client resources.
         if owns_client and client is not None:
             try:

@@ -1,5 +1,41 @@
-.venv
+# ============================================================
+# CLAIMFLOW DOCKER BUILD CONTEXT
+# ============================================================
+
+# Local Python environments and generated caches
+.venv/
+venv/
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+.pytest_cache/
+
+# Git repository metadata
+.git/
+
+# Sensitive environment configuration
+.env
+.env.*
+**/.env
+**/.env.*
+
+# Private keys and credential files
+**/*.pem
+**/*.key
+**/service-account*.json
+**/service_account*.json
+**/credentials.json
+
+# Local logs and temporary files
+**/*.log
+**/*.tmp
+**/*.bak
+
+# Local development and evaluation assets
+tests/
+demo/
+firebase.json
+
+# Exclude local datasets except the required synthetic workbook
 data/*
 !data/ClaimFlow_Synthetic_Claims.xlsx
-.git
-__pycache__

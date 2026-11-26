@@ -1,0 +1,107 @@
+{
+  "evaluation_date": "2026-11-26",
+  "project": "ClaimFlow",
+  "environment": "Local Docker with Firestore emulator",
+  "image": "claimflow-mvp:ai-integrated",
+  "evidence_source": "Manually recorded browser observations, screenshots and terminal outputs",
+  "synthetic_data_only": true,
+  "model": "gemini-3.5-flash-lite",
+  "currency_tests": [
+    {
+      "currency": "ZAR",
+      "amount": "250.00",
+      "decimal_places": 2,
+      "latency_seconds": 4.13,
+      "receipt_date": "2026-10-20",
+      "verified": true,
+      "attempts": 1,
+      "retries": 0,
+      "currency_conversion": false
+    },
+    {
+      "currency": "JPY",
+      "amount": "4500",
+      "decimal_places": 0,
+      "latency_seconds": 1.56,
+      "receipt_date": "2026-10-20",
+      "verified": true,
+      "attempts": 1,
+      "retries": 0,
+      "currency_conversion": false
+    },
+    {
+      "currency": "KWD",
+      "amount": "12.375",
+      "decimal_places": 3,
+      "latency_seconds": 1.49,
+      "receipt_date": "2026-10-20",
+      "verified": true,
+      "attempts": 1,
+      "retries": 0,
+      "currency_conversion": false
+    },
+    {
+      "currency": "USD",
+      "amount": "75.50",
+      "decimal_places": 2,
+      "latency_seconds": 2.33,
+      "receipt_date": "2026-10-20",
+      "verified": true,
+      "attempts": 1,
+      "retries": 0,
+      "currency_conversion": false
+    },
+    {
+      "currency": "GBP",
+      "amount": "120.50",
+      "decimal_places": 2,
+      "latency_seconds": 4.42,
+      "receipt_date": "2026-10-20",
+      "verified": true,
+      "attempts": 1,
+      "retries": 0,
+      "currency_conversion": false
+    }
+  ],
+  "security_tests": {
+    "local_suspicious_document_detected": true,
+    "local_ai_authorised": false,
+    "ai_enabled_suspicious_document_detected": true,
+    "ai_evidence_verified": false,
+    "ambiguous_currency_verified": false,
+    "missing_date_verified": false,
+    "human_review_required": true,
+    "security_rule": "R7",
+    "audit_event": "SUSPICIOUS_DOCUMENT_DETECTED",
+    "ai_latency_seconds": 2.09
+  },
+  "provider_summary": {
+    "operations": 6,
+    "successful_responses": 6,
+    "verified_clean_receipts": 5,
+    "attempts": 6,
+    "retries": 0,
+    "total_latency_seconds": 16.02,
+    "average_latency_seconds": 2.67
+  },
+  "runtime_snapshot": {
+    "container_uptime_minutes": 43,
+    "application_health": "healthy",
+    "firestore": "ok",
+    "cpu_percent": 0.64,
+    "memory_mib": 103.4,
+    "memory_percent": 2.69,
+    "pids": 17
+  },
+  "limitations": [
+    "Small synthetic evaluation sample.",
+    "Browser results manually recorded.",
+    "Resource measurements are a single snapshot.",
+    "No production scalability or load test.",
+    "Live alternative-model failover not demonstrated.",
+    "Persistent inspection audit storage not implemented.",
+    "Production role-based access enforcement pending.",
+    "No universal prompt injection immunity claimed.",
+    "No complete multicurrency reimbursement workflow."
+  ]
+}

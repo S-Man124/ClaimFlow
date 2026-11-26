@@ -131,6 +131,37 @@
             background: #f8fafc;
         }
 
+        /* Optional external AI processing authorisation */
+        .ai-consent {
+            padding: 16px;
+            background: #f8fafc;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+        }
+
+        .ai-consent label {
+            display: flex;
+            align-items: flex-start;
+            gap: 10px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        .ai-consent input[type="checkbox"] {
+            width: 18px;
+            height: 18px;
+            margin: 2px 0 0;
+            flex-shrink: 0;
+            accent-color: #142744;
+        }
+
+        .ai-consent p {
+            margin: 10px 0 0 28px;
+            font-size: 13px;
+            line-height: 1.6;
+            color: #637087;
+        }
+
         .inspect-button {
             padding: 13px 24px;
             background: #142744;
@@ -182,6 +213,69 @@
             font-weight: 600;
         }
 
+        /* AI receipt evidence presentation */
+
+        .ai-evidence-panel {
+            margin-top: 24px;
+            padding: 20px;
+            border: 1px solid #cbd5e1;
+            border-radius: 10px;
+            background: #f8fafc;
+        }
+
+        .ai-evidence-panel h3 {
+            margin-top: 0;
+        }
+
+        .ai-evidence-grid {
+            display: grid;
+            grid-template-columns: repeat(
+                auto-fit, minmax(160px, 1fr)
+            );
+            gap: 14px;
+            margin: 18px 0;
+        }
+
+        .ai-evidence-item {
+            padding: 14px;
+            background: #ffffff;
+            border: 1px solid #e6eaf0;
+            border-radius: 8px;
+            overflow-wrap: anywhere;
+        }
+
+        .ai-evidence-item strong {
+            display: block;
+            margin-top: 8px;
+            font-size: 20px;
+        }
+
+        .ai-source-evidence {
+            padding: 14px;
+            margin: 12px 0;
+            background: #ffffff;
+            border-left: 4px solid #3266a8;
+            border-radius: 6px;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+        }
+
+        .ai-status-neutral {
+            display: inline-block;
+            padding: 5px 9px;
+            border-radius: 5px;
+            background: #e6eaf0;
+            color: #475569;
+            font-weight: 600;
+        }
+
+        .ai-review-reasons {
+            padding: 14px 14px 14px 32px;
+            background: #fff7e5;
+            border-radius: 6px;
+            overflow-wrap: anywhere;
+        }
+
         @media (max-width: 700px) {
             .metrics { grid-template-columns: 1fr; }
         }
@@ -206,13 +300,13 @@
             >
                 Sign out
             </button>
+            <!-- Session-bound logout CSRF protection -->
+            <input
+                type="hidden"
+                name="csrf_token"
+                value="{{ csrf_token }}"
+            >
         </form>
-
-        <input
-            type="hidden"
-            name="csrf_token"
-            value="{{ csrf_token }}"
-        >
 
     </header>
 
@@ -297,6 +391,34 @@
                     >
                 </div>
 
+                <!-- Explicit opt-in for external AI processing -->
+                <div class="ai-consent">
+                    <label for="ai_authorised">
+                        <input
+                            type="checkbox"
+                            id="ai_authorised"
+                            name="ai_authorised"
+                            value="true"
+                            aria-describedby="ai-consent-description"
+                        >
+                        <span>Enable optional AI receipt analysis</span>
+                    </label>
+
+                    <p id="ai-consent-description">
+                        By selecting this option, I confirm that this
+                        is a synthetic demonstration document and
+                        authorise sending its extracted text to
+                        Google Gemini.
+                    </p>
+
+                    <p>
+                        AI processing is optional and subject to
+                        server configuration. Do not upload real
+                        personal or confidential documents.
+                        AI evidence is advisory only.
+                    </p>
+                </div>
+
                 <button class="inspect-button" type="submit">
                     Inspect Receipt
                 </button>
@@ -337,14 +459,417 @@
             </p>
 
             <p>
-                <strong>Human review required:</strong>
+                <strong>Additional human review required:</strong>
 
                 {% if inspection_result.needs_human_review %}
                     <span class="tag">Yes — Review required</span>
                 {% else %}
-                    <span class="review-clear">No</span>
+                    <span class="review-clear">No additional inspection flags</span>
                 {% endif %}
             </p>
+
+            <!-- Optional advisory AI evidence -->
+            {% if inspection_result.ai_analysis is defined
+                  and inspection_result.ai_analysis %}
+
+            {% set ai = inspection_result.ai_analysis %}
+
+            <div class="ai-evidence-panel">
+
+                <h3>AI Evidence Analysis</h3>
+
+                <!-- Distinguish verified evidence from
+                     unavailable or uncertain results. -->
+
+                {% if ai.status == 'success'
+                      and ai.needs_human_review is sameas false %}
+
+                    <span class="review-clear">
+                        Verified receipt evidence
+                    </span>
+
+                {% elif ai.status == 'needs_review'
+                        or ai.status == 'success' %}
+
+                    <span class="tag">
+                        Unverified evidence — Review required
+                    </span>
+
+                {% elif ai.status == 'not_authorised' %}
+
+                    <span class="ai-status-neutral">
+                        Local inspection only
+                    </span>
+
+                    <p class="muted">
+                        External AI processing was not authorised.
+                    </p>
+
+                {% elif ai.status == 'disabled' %}
+
+                    <span class="ai-status-neutral">
+                        AI processing disabled
+                    </span>
+
+                    <p class="muted">
+                        External AI processing is disabled
+                        by server configuration.
+                    </p>
+
+                {% elif ai.status == 'unavailable' %}
+
+                    <span class="tag">
+                        AI service unavailable
+                    </span>
+
+                {% elif ai.status == 'invalid_input' %}
+
+                    <span class="tag">
+                        Invalid extraction input
+                    </span>
+
+                {% elif ai.status == 'invalid_model_output' %}
+
+                    <span class="tag">
+                        AI response could not be validated
+                    </span>
+
+                {% else %}
+
+                    <span class="tag">
+                        Unrecognised result — Review required
+                    </span>
+
+                {% endif %}
+
+
+                <!-- Preserve original currency and amount.
+                     Never infer a missing currency or convert
+                     values automatically. -->
+
+                {% if ai.extraction is defined and ai.extraction %}
+
+                    {% set evidence = ai.extraction %}
+
+                    {% if ai.status != 'success'
+                          or ai.needs_human_review is not sameas false %}
+
+                        <p class="muted">
+                            The following values are unverified
+                            extraction candidates. Confirm them
+                            against the original receipt.
+                        </p>
+
+                    {% endif %}
+
+                    <div class="ai-evidence-grid">
+
+                        <div class="ai-evidence-item">
+                            <span class="muted">Receipt amount</span>
+                            <strong>
+                                {{ evidence.receipt_total
+                                   | default('Not verified', true) | e }}
+                            </strong>
+                        </div>
+
+                        <div class="ai-evidence-item">
+                            <span class="muted">Original currency</span>
+                            <strong>
+                                {{ evidence.currency
+                                   | default('Not verified', true) | e }}
+                            </strong>
+                        </div>
+
+                        <div class="ai-evidence-item">
+                            <span class="muted">Receipt date</span>
+                            <strong>
+                                {{ evidence.receipt_date
+                                   | default('Not verified', true) | e }}
+                            </strong>
+                        </div>
+
+                    </div>
+
+                    <!-- Render source evidence as escaped text.
+                         Never apply the Jinja2 safe filter. -->
+
+                    {% if evidence.amount_evidence %}
+                        <strong>Supporting amount evidence</strong>
+                        <div class="ai-source-evidence">{{ evidence.amount_evidence | e }}</div>
+                    {% endif %}
+
+                    {% if evidence.date_evidence %}
+                        <strong>Supporting date evidence</strong>
+                        <div class="ai-source-evidence">{{ evidence.date_evidence | e }}</div>
+                    {% endif %}
+
+                    {% if evidence.uncertain_fields %}
+                        <h4>Uncertain fields</h4>
+
+                        <ul class="ai-review-reasons">
+                            {% for field in evidence.uncertain_fields %}
+                                <li>{{ field | e }}</li>
+                            {% endfor %}
+                        </ul>
+                    {% endif %}
+
+                    <p class="muted">
+                        Original currency preserved.
+                        No currency conversion performed.
+                    </p>
+
+                {% endif %}
+
+
+                <!-- AI review escalation remains separate
+                     from local document security findings. -->
+
+                {% if ai.needs_human_review %}
+
+                    <p>
+                        <span class="tag">
+                            Additional AI review required
+                        </span>
+                    </p>
+
+                {% endif %}
+
+                {% if ai.review_reasons %}
+
+                    <h4>AI review reasons</h4>
+
+                    <ul class="ai-review-reasons">
+                        {% for reason in ai.review_reasons %}
+                            <li>
+                                {{ reason | replace('_', ' ') | e }}
+                            </li>
+                        {% endfor %}
+                    </ul>
+
+                {% endif %}
+
+                <!-- AI reliability telemetry.
+                     Transport success is separate from
+                     financial evidence verification. -->
+
+                {% if ai.telemetry is defined and ai.telemetry %}
+
+                    {% set telemetry = ai.telemetry %}
+
+                    <div class="ai-evidence-panel">
+
+                        <h3>AI Processing Reliability</h3>
+
+                        <!-- Explain the provider outcome without
+                             implying that a claim is approved. -->
+
+                        {% if telemetry.outcome == 'success' %}
+
+                            {% if telemetry.recovered is sameas true %}
+
+                                <span class="review-clear">
+                                    Recovered from a temporary
+                                    provider failure
+                                </span>
+
+                            {% else %}
+
+                                <span class="review-clear">
+                                    Provider response received
+                                </span>
+
+                            {% endif %}
+
+                        {% elif telemetry.outcome == 'not_attempted' %}
+
+                            <span class="ai-status-neutral">
+                                No provider attempt recorded
+                            </span>
+
+                        {% elif telemetry.outcome == 'budget_exhausted' %}
+
+                            <span class="tag">
+                                Processing budget exhausted
+                            </span>
+
+                        {% elif telemetry.outcome == 'unavailable' %}
+
+                            <span class="tag">
+                                Provider unavailable
+                            </span>
+
+                        {% else %}
+
+                            <span class="tag">
+                                Provider outcome not confirmed
+                            </span>
+
+                        {% endif %}
+
+
+                        <!-- Display recorded operation metrics.
+                             Missing values must never be
+                             represented as measured zeroes. -->
+
+                        <div class="ai-evidence-grid">
+
+                            <div class="ai-evidence-item">
+                                <span class="muted">Attempts</span>
+                                <strong>
+                                    {{ telemetry.attempt_count
+                                       | default('Not recorded') | e }}
+                                </strong>
+                            </div>
+
+                            <div class="ai-evidence-item">
+                                <span class="muted">Retries</span>
+                                <strong>
+                                    {{ telemetry.retry_count
+                                       | default('Not recorded') | e }}
+                                </strong>
+                            </div>
+
+                            <div class="ai-evidence-item">
+                                <span class="muted">Processing time</span>
+                                <strong>
+                                    {% if telemetry.total_latency_seconds
+                                          is defined
+                                          and telemetry.total_latency_seconds
+                                          is number %}
+
+                                        {{ '%.2f' | format(
+                                            telemetry.total_latency_seconds
+                                        ) }}s
+
+                                    {% else %}
+
+                                        Not recorded
+
+                                    {% endif %}
+                                </strong>
+                            </div>
+
+                        </div>
+
+
+                        <!-- Model selection and fallback details -->
+
+                        <p>
+                            <strong>Primary model:</strong>
+                            {{ telemetry.primary_model
+                               | default('Not recorded', true) | e }}
+                        </p>
+
+                        <p>
+                            <strong>Successful model:</strong>
+                            {{ telemetry.successful_model
+                               | default('None recorded', true) | e }}
+                        </p>
+
+                        <p>
+                            <strong>Alternative model used:</strong>
+
+                            {% if telemetry.failover_used is sameas true %}
+                                Yes
+                            {% elif telemetry.failover_used is sameas false %}
+                                No
+                            {% else %}
+                                Not recorded
+                            {% endif %}
+                        </p>
+
+
+                        <!-- Attempt history contains safe
+                             operational metadata only.
+                             Never expose raw provider exceptions,
+                             credentials or complete receipt text. -->
+
+                        {% if telemetry.attempts %}
+
+                            <h4>Attempt History</h4>
+
+                            <div class="table-wrap">
+                                <table>
+                                    <thead>
+                                        <tr>
+                                            <th>Attempt</th>
+                                            <th>Model</th>
+                                            <th>Outcome</th>
+                                            <th>HTTP status</th>
+                                            <th>Duration</th>
+                                        </tr>
+                                    </thead>
+
+                                    <tbody>
+
+                                        {% for attempt in telemetry.attempts %}
+
+                                            <tr>
+                                                <td>
+                                                    {{ attempt.attempt | e }}
+                                                </td>
+
+                                                <td>
+                                                    {{ attempt.model | e }}
+                                                </td>
+
+                                                <td>
+                                                    {{ attempt.outcome
+                                                       | replace('_', ' ') | e }}
+                                                </td>
+
+                                                <td>
+                                                    {{ attempt.http_status
+                                                       | default('Not recorded', true) | e }}
+                                                </td>
+
+                                                <td>
+                                                    {% if attempt.latency_seconds
+                                                          is defined
+                                                          and attempt.latency_seconds
+                                                          is number %}
+
+                                                        {{ '%.2f' | format(
+                                                            attempt.latency_seconds
+                                                        ) }}s
+
+                                                    {% else %}
+
+                                                        Not recorded
+
+                                                    {% endif %}
+                                                </td>
+                                            </tr>
+
+                                        {% endfor %}
+
+                                    </tbody>
+                                </table>
+                            </div>
+
+                        {% endif %}
+
+
+                        <p class="muted">
+                            Provider response success does not
+                            independently establish evidence validity
+                            or claim eligibility.
+                        </p>
+
+                    </div>
+
+                {% endif %}
+
+
+                <p class="muted">
+                    AI evidence is advisory only.
+                    It does not constitute claim approval
+                    or rejection.
+                </p>
+
+            </div>
+
+            {% endif %}
 
             <h3>Security Observations</h3>
 
@@ -356,6 +881,17 @@
             {% else %}
                 <p>No suspicious instructions detected.</p>
             {% endfor %}
+
+            <!-- Inspection results never constitute claim approval -->
+            <div class="notice">
+                <strong>Human decision authority</strong>
+                <p>
+                    Receipt inspection and AI evidence do not
+                    constitute claim approval or rejection.
+                    Final decisions require an authorised human
+                    reviewer.
+                </p>
+            </div>
 
             <h3>Inspection Audit Events</h3>
 

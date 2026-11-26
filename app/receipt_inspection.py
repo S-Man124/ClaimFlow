@@ -11,6 +11,7 @@ from app.receipt_extraction import (
     MAX_PDF_SIZE_BYTES,
     ReceiptExtractionError,
 )
+from app.ai_receipt_service import inspect_receipt_with_ai
 from app.receipt_worker import extract_receipt_with_timeout
 from app.security.security_checks import check_document_security
 
@@ -20,6 +21,8 @@ def inspect_receipt(
     line_id: str,
     filename: str | None,
     file_stream: BinaryIO,
+    *,
+    ai_authorised: bool = False,
 ) -> dict:
     """Validate and inspect a PDF receipt."""
 
@@ -62,6 +65,13 @@ def inspect_receipt(
                 document_text=extraction["text"],
             )
 
+            # Optional AI evidence extraction.
+            # The service enforces dual authorisation.
+            ai_result = inspect_receipt_with_ai(
+                extraction["text"],
+                authorised=ai_authorised,
+            )
+
             return {
                 "claim_id": claim_id,
                 "line_id": line_id,
@@ -69,9 +79,11 @@ def inspect_receipt(
                 "page_count": extraction["page_count"],
                 "security_observations": security_result["observations"],
                 "audit_events": security_result["audit_events"],
+                "ai_analysis": ai_result,
                 "needs_human_review": (
                     extraction["needs_human_review"]
                     or bool(security_result["observations"])
+                    or ai_result["needs_human_review"]
                 ),
             }
 

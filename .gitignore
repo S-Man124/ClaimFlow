@@ -8,3 +8,13 @@ __pycache__/
 
 # Local reference documents and evaluation data
 data/
+
+# Local runtime configuration and generated logs
+firebase-debug.log
+firebase-debug.*.log
+firestore-debug.log
+ui-debug.log
+firebase.json
+*.log
+*.tmp
+*.bak
