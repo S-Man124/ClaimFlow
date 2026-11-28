@@ -9,11 +9,26 @@ from reportlab.pdfgen import canvas
 from fastapi.testclient import TestClient
 from app.main import app
 
+from browser_auth_support import (
+    BROWSER_TOKEN,
+    browser_auth_environment,
+)
+
 
 class APITests(unittest.TestCase):
 
     def setUp(self):
         """Create an isolated client for every test."""
+        self.browser_environment = patch.dict(
+            os.environ,
+            browser_auth_environment(),
+        )
+
+        self.browser_environment.start()
+
+        # Restore the original environment after every test.
+        self.addCleanup(self.browser_environment.stop)
+
         self.client = TestClient(app)
 
     def tearDown(self):
@@ -45,11 +60,11 @@ class APITests(unittest.TestCase):
     def test_demo_results_endpoint(self):
         with patch.dict(
             os.environ,
-            {"CLAIMFLOW_DEMO_API_KEY": "test-secret-key"},
+            browser_auth_environment(),
         ):
             response = self.client.get(
                 "/api/v1/demo/results",
-                headers={"X-API-Key": "test-secret-key"},
+                headers={"X-API-Key": BROWSER_TOKEN},
             )
 
         self.assertEqual(response.status_code, 200)
@@ -57,12 +72,14 @@ class APITests(unittest.TestCase):
         data = response.json()
         self.assertEqual(len(data["findings"]), 9)
         self.assertEqual(len(data["security_observations"]), 1)
-        self.assertEqual(len(data["audit_events"]), 1)
+        self.assertEqual(data["audit_event_count"], 1)
+        self.assertFalse(data["audit_visible"])
+        self.assertNotIn("audit_events", data)
 
     def test_demo_rejects_missing_key(self):
         with patch.dict(
             os.environ,
-            {"CLAIMFLOW_DEMO_API_KEY": "test-secret-key"},
+            browser_auth_environment(),
         ):
             response = self.client.get("/api/v1/demo/results")
 
@@ -71,7 +88,7 @@ class APITests(unittest.TestCase):
     def test_demo_rejects_wrong_key(self):
         with patch.dict(
             os.environ,
-            {"CLAIMFLOW_DEMO_API_KEY": "test-secret-key"},
+            browser_auth_environment(),
         ):
             response = self.client.get(
                 "/api/v1/demo/results",
@@ -103,12 +120,12 @@ class APITests(unittest.TestCase):
         self,
         content,
         filename="receipt.pdf",
-        api_key="test-secret-key",
+        api_key=BROWSER_TOKEN,
     ):
         """Submit a PDF through the protected upload endpoint."""
         with patch.dict(
             os.environ,
-            {"CLAIMFLOW_DEMO_API_KEY": "test-secret-key"},
+            browser_auth_environment(),
         ):
             return self.client.post(
                 "/api/v1/receipts/inspect",
@@ -183,15 +200,17 @@ class APITests(unittest.TestCase):
             0,
         )
         self.assertGreater(
-            len(data["audit_events"]),
+            data["audit_event_count"],
             0,
         )
+        self.assertFalse(data["audit_visible"])
+        self.assertNotIn("audit_events", data)
 
 
     def test_upload_rejects_missing_api_key(self):
         with patch.dict(
             os.environ,
-            {"CLAIMFLOW_DEMO_API_KEY": "test-secret-key"},
+            browser_auth_environment(),
         ):
             response = self.client.post(
                 "/api/v1/receipts/inspect",
@@ -218,11 +237,11 @@ class APITests(unittest.TestCase):
     def test_upload_rejects_missing_claim_id(self):
         with patch.dict(
             os.environ,
-            {"CLAIMFLOW_DEMO_API_KEY": "test-secret-key"},
+            browser_auth_environment(),
         ):
             response = self.client.post(
                 "/api/v1/receipts/inspect",
-                headers={"X-API-Key": "test-secret-key"},
+                headers={"X-API-Key": BROWSER_TOKEN},
                 data={"line_id": "C01-L1"},
                 files={
                     "file": (
@@ -245,14 +264,14 @@ class APITests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
 
     def login_demo_user(self):
-        """Log in using the local development access key."""
+        """Log in using an individual reviewer credential."""
         with patch.dict(
             os.environ,
-            {"CLAIMFLOW_DEMO_API_KEY": "test-secret-key"},
+            browser_auth_environment(),
         ):
             return self.client.post(
                 "/login",
-                data={"api_key": "test-secret-key"},
+                data={"api_key": BROWSER_TOKEN},
                 follow_redirects=False,
             )
 
@@ -261,7 +280,7 @@ class APITests(unittest.TestCase):
         """Reject dashboard access without a session cookie."""
         with patch.dict(
             os.environ,
-            {"CLAIMFLOW_DEMO_API_KEY": "test-secret-key"},
+            browser_auth_environment(),
         ):
             response = self.client.get("/dashboard")
 
@@ -276,7 +295,7 @@ class APITests(unittest.TestCase):
 
         with patch.dict(
             os.environ,
-            {"CLAIMFLOW_DEMO_API_KEY": "test-secret-key"},
+            browser_auth_environment(),
         ):
             response = self.client.get("/dashboard")
 
@@ -296,7 +315,7 @@ class APITests(unittest.TestCase):
     def test_login_rejects_wrong_key(self):
         with patch.dict(
             os.environ,
-            {"CLAIMFLOW_DEMO_API_KEY": "test-secret-key"},
+            browser_auth_environment(),
         ):
             response = self.client.post(
                 "/login",
@@ -305,7 +324,7 @@ class APITests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 401)
         self.assertIn(
-            "Invalid development access key",
+            "Invalid access credential",
             response.text,
         )
 
@@ -314,7 +333,7 @@ class APITests(unittest.TestCase):
 
         with patch.dict(
             os.environ,
-            {"CLAIMFLOW_DEMO_API_KEY": "test-secret-key"},
+            browser_auth_environment(),
         ):
             response = self.client.get("/dashboard")
 
@@ -327,21 +346,22 @@ class APITests(unittest.TestCase):
 
         with patch.dict(
             os.environ,
-            {"CLAIMFLOW_DEMO_API_KEY": "test-secret-key"},
+            browser_auth_environment(),
         ):
             response = self.client.get("/dashboard")
 
         self.assertEqual(response.status_code, 200)
         self.assertIn("Validation Findings", response.text)
         self.assertIn("Security Observations", response.text)
-        self.assertIn("Audit Events", response.text)
+        self.assertIn("Audit Summary", response.text)
+        self.assertIn("administrators", response.text)
 
     def test_dashboard_displays_pipeline_results(self):
         self.login_demo_user()
 
         with patch.dict(
             os.environ,
-            {"CLAIMFLOW_DEMO_API_KEY": "test-secret-key"},
+            browser_auth_environment(),
         ):
             response = self.client.get("/dashboard")
 
@@ -349,7 +369,9 @@ class APITests(unittest.TestCase):
         self.assertIn("C03", response.text)
         self.assertIn("missing receipt", response.text)
         self.assertIn("C10", response.text)
-        self.assertIn("SUSPICIOUS_DOCUMENT_DETECTED", response.text)
+        self.assertNotIn("SUSPICIOUS_DOCUMENT_DETECTED", response.text)
+        self.assertIn("Document contains suspicious instructions", response.text)
+        self.assertIn("Generated audit events:", response.text)
 
 
     def test_logout_clears_session(self):
@@ -357,7 +379,7 @@ class APITests(unittest.TestCase):
 
         with patch.dict(
             os.environ,
-            {"CLAIMFLOW_DEMO_API_KEY": "test-secret-key"},
+            browser_auth_environment(),
         ):
             dashboard = self.client.get("/dashboard")
             self.assertEqual(dashboard.status_code, 200)
@@ -389,7 +411,7 @@ class APITests(unittest.TestCase):
 
         with patch.dict(
             os.environ,
-            {"CLAIMFLOW_DEMO_API_KEY": "test-secret-key"},
+            browser_auth_environment(),
         ):
             response = self.client.post("/logout")
             dashboard_response = self.client.get("/dashboard")
@@ -402,7 +424,7 @@ class APITests(unittest.TestCase):
 
         with patch.dict(
             os.environ,
-            {"CLAIMFLOW_DEMO_API_KEY": "test-secret-key"},
+            browser_auth_environment(),
         ):
             response = self.client.post(
                 "/logout",
@@ -424,7 +446,7 @@ class APITests(unittest.TestCase):
 
         with patch.dict(
             os.environ,
-            {"CLAIMFLOW_DEMO_API_KEY": "test-secret-key"},
+            browser_auth_environment(),
         ):
             dashboard = self.client.get("/dashboard")
             self.assertEqual(dashboard.status_code, 200)
@@ -462,7 +484,7 @@ class APITests(unittest.TestCase):
 
         with patch.dict(
             os.environ,
-            {"CLAIMFLOW_DEMO_API_KEY": "test-secret-key"},
+            browser_auth_environment(),
         ):
             response = self.client.post(
                 "/dashboard/receipts/inspect",
@@ -485,7 +507,7 @@ class APITests(unittest.TestCase):
     def test_dashboard_receipt_upload_requires_login(self):
         with patch.dict(
             os.environ,
-            {"CLAIMFLOW_DEMO_API_KEY": "test-secret-key"},
+            browser_auth_environment(),
         ):
             response = self.client.post(
                 "/dashboard/receipts/inspect",
@@ -511,7 +533,7 @@ class APITests(unittest.TestCase):
 
         with patch.dict(
             os.environ,
-            {"CLAIMFLOW_DEMO_API_KEY": "test-secret-key"},
+            browser_auth_environment(),
         ):
             dashboard = self.client.get("/dashboard")
             self.assertEqual(dashboard.status_code, 200)

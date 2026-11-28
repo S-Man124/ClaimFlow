@@ -39,3 +39,18 @@ firebase.json
 # Exclude local datasets except the required synthetic workbook
 data/*
 !data/ClaimFlow_Synthetic_Claims.xlsx
+
+# Additional private runtime configuration exclusions
+credentials.json
+service-account*.json
+service_account*.json
+runtime.private.json
+**/runtime.private.json
+*.private.json
+**/*.private.json
+*.pem
+*.key
+*.p12
+*.pfx
+**/*.p12
+**/*.pfx

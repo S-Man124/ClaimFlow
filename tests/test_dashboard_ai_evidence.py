@@ -752,7 +752,16 @@ def test_logout_using_rendered_form_token(monkeypatch):
 
     api_key = "synthetic-dashboard-test-key"
 
-    monkeypatch.setenv("CLAIMFLOW_DEMO_API_KEY", api_key)
+    from browser_auth_support import (
+        BROWSER_TOKEN,
+        browser_auth_environment,
+    )
+
+    # Configure the individual reviewer identity and session.
+    for name, value in browser_auth_environment().items():
+        monkeypatch.setenv(name, value)
+
+    api_key = BROWSER_TOKEN
 
     with TestClient(app) as client:
 

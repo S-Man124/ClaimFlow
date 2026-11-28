@@ -51,10 +51,16 @@ def _money_in(value):
 def load_claims(path: Path) -> dict:
     """Read claim lines and receipts from the synthetic claims workbook."""
     wb = load_workbook(path, read_only=True, data_only=True)
-    receipts = {r["line_id"]: r for r in _rows(wb["Receipts"])}
+    # Associate receipts using both claim and line identity.
+    receipts = {
+        (r["claim_id"], r["line_id"]): r
+        for r in _rows(wb["Receipts"])
+    }
     claims: dict = {}
     for r in _rows(wb["Claim_Lines"]):
-        rec = receipts.get(r["line_id"])
+        rec = receipts.get(
+            (r["claim_id"], r["line_id"])
+        )
         claim = claims.setdefault(
             r["claim_id"],
             {"participant_id": r["participant_id"], "lines": []},
@@ -125,18 +131,82 @@ def build_packet(
             }
         )
 
+    # Preserve historical findings separately from their
+    # current workflow state.
     by_line: dict = {}
-    for f in enriched:
-        by_line.setdefault(f["line_id"], []).append(f["error_type"])
+
+    for finding in enriched:
+        by_line.setdefault(
+            finding["line_id"], []
+        ).append(finding)
 
     table = []
+
     for ln in claim["lines"]:
-        issues = by_line.get(ln["line_id"])
-        table.append(
-            {**ln, "result": ", ".join(issues) if issues else "No findings"}
+
+        line_findings = by_line.get(
+            ln["line_id"], []
         )
 
-    unresolved = [f for f in enriched if f["state"] in UNRESOLVED_STATES]
+        original_issues = [
+            finding["error_type"]
+            for finding in line_findings
+        ]
+
+        outstanding = [
+            finding
+            for finding in line_findings
+            if finding["state"] != "resolved"
+        ]
+
+        resolved_count = sum(
+            finding["state"] == "resolved"
+            for finding in line_findings
+        )
+
+        original_result = (
+            ", ".join(original_issues)
+            if original_issues
+            else "No findings"
+        )
+
+        if outstanding:
+
+            current_result = ", ".join(
+                finding["error_type"]
+                for finding in outstanding
+            )
+
+        elif line_findings:
+
+            current_result = "Resolved"
+
+        else:
+
+            current_result = "No findings"
+
+        table.append({
+            **ln,
+
+            # Backward-compatible historical result.
+            "result": original_result,
+
+            # Explicit historical and current presentation.
+            "original_result": original_result,
+            "current_result": current_result,
+
+            "resolved_finding_count": resolved_count,
+            "unresolved_finding_count": len(outstanding),
+        })
+
+    # Fail closed for unexpected finding states.
+    # A finding is not resolved merely because its state
+    # is absent from the known unresolved-state list.
+    unresolved = [
+        finding
+        for finding in enriched
+        if finding["state"] != "resolved"
+    ]
     if unresolved and decisions:
         status = "reviewed_with_open_findings"
     elif unresolved:
@@ -205,13 +275,36 @@ def render_html(p: dict) -> str:
         ],
     ) if p["unresolved_findings"] else "<p>No unresolved findings.</p>"
 
+    baseline_verified = p.get("baseline_ready", True) is True
+
+    def displayed_result(line, field):
+
+        if not baseline_verified:
+            return "Validation required"
+
+        return line.get(field, line["result"])
+
+    readiness_notice = (
+        ""
+        if baseline_verified
+        else (
+            "<p class='notice'>Financial baseline validation "
+            "is required. Missing findings do not establish "
+            "that this claim is ready for approval.</p>"
+        )
+    )
+
     lines = _table(
-        ["Line", "Category", "Claimed (USD)", "Receipt total (USD)",
-         "Receipt date", "Document", "Result"],
+        ["Line", "Category", "Claimed (USD)",
+         "Original receipt total (USD)",
+         "Original receipt date", "Original document",
+         "Original result", "Current result"],
         [
             [ln["line_id"], ln["category"], _money(ln["claimed"]),
              _money(ln["receipt_total"]), ln["receipt_date"] or "",
-             ln["document_file"] or "none", ln["result"]]
+             ln["document_file"] or "none",
+             displayed_result(ln, "original_result"),
+             displayed_result(ln, "current_result")]
             for ln in p["lines"]
         ],
     )
@@ -233,14 +326,22 @@ def render_html(p: dict) -> str:
         ],
     ) if p["security_flags"] else "<p>No security flags.</p>"
 
+    # Preserve the default behaviour for internal packet callers.
+    # HTTP endpoints explicitly determine audit visibility.
+    audit_visible = p.get("audit_visible", True)
+
     audit = _table(
         ["Time", "Actor", "Event", "Details"],
         [
             [a.get("timestamp"), a.get("actor_id"), a.get("event_type"),
              a.get("details")]
-            for a in p["audit_events"]
+            for a in p.get("audit_events", [])
         ],
-    ) if p["audit_events"] else "<p>No audit events for this claim.</p>"
+    ) if audit_visible and p.get("audit_events") else (
+        "<p>No audit events for this claim.</p>"
+        if audit_visible
+        else "<p>Audit records are restricted to administrators.</p>"
+    )
 
     css = (
         "body{font-family:system-ui,sans-serif;max-width:980px;margin:2rem auto;"
@@ -260,6 +361,7 @@ def render_html(p: dict) -> str:
         f"<style>{css}</style></head><body>"
         f"<h1>Reviewer packet: claim {_e(p['claim_id'])}</h1>"
         f"<p class='notice'>{_e(p['notice'])}</p>"
+        f"{readiness_notice}"
         "<h2>Claim summary</h2>"
         f"<p>Claim ID: {_e(p['claim_id'])}<br>"
         f"Participant ID: {_e(p['participant_id'])}<br>"
@@ -267,7 +369,12 @@ def render_html(p: dict) -> str:
         f"Total claimed: USD {_e(total)}<br>"
         f"Status: <span class='status'>{_e(p['status'])}</span><br>"
         f"Generated: {_e(p['generated_at'])}</p>"
-        f"<h2>Line by line</h2>{lines}"
+        "<h2>Line by line</h2>"
+        "<p>Original receipt values and findings are preserved "
+        "for historical reference. Current results reflect "
+        "recorded finding states. Resolution does not constitute "
+        "final claim approval.</p>"
+        f"{lines}"
         f"<h2>Unresolved findings</h2>{unresolved}"
         f"<h2>All findings</h2>{findings}"
         "<h2>Correction history</h2>"

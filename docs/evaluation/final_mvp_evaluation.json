@@ -1,0 +1,155 @@
+{
+  "acceptance_evidence_sha256": {
+    "chromium_log_sha256": "f0a56d6ccdc36010471ef54787964630348b9da609cc5577e67cf543b79df58e",
+    "final_regression_log_sha256": "fbaabf74fc0f4b0df6bdcf3b9def2a5670da18c45a7f249a7bfb942a5e02dd67",
+    "final_regression_xml_sha256": "7b4a67645e6f960be94b1323ef8085aff2bf1032e851ef698a423e7fe4b4ccb7",
+    "final_security_inspection_log_sha256": "4bc3a3ec319129ce52bb841da18308af1ee025aa6b3c4f971897d209afed211a",
+    "live_http_log_sha256": "b2ced60b36c4123de347469dce18a4ab9c6fab1e33761c7b6b915b57801c8ca5"
+  },
+  "automated_regression": {
+    "final_complete_run": {
+      "duration_seconds": 42.386,
+      "errors": 0,
+      "evaluation_date": "2026-11-28",
+      "failures": 0,
+      "pass_rate": 1.0,
+      "passed": 1780,
+      "pytest_version": "9.2.0",
+      "python_version": "3.14.4",
+      "skipped": 0,
+      "status": "passed",
+      "terminal_duration_seconds": 42.41,
+      "tests": 1780
+    },
+    "financial_answer_key": {
+      "duration_seconds": 0.97,
+      "passed": 3
+    },
+    "packet_and_readiness": {
+      "duration_seconds": 2.38,
+      "passed": 60
+    },
+    "previous_complete_run": {
+      "duration_seconds": 38.39,
+      "passed": 1695
+    },
+    "targeted_api": {
+      "duration_seconds": 29.6,
+      "passed": 434
+    },
+    "test_suites_overlap": true
+  },
+  "chromium_acceptance": {
+    "checks": 30,
+    "failed": 0,
+    "javascript_errors": 0,
+    "passed": 30,
+    "screenshots": 3,
+    "verified_claims": [
+      "C01",
+      "C05",
+      "C10"
+    ],
+    "workflow_mutation_requests": 0
+  },
+  "dataset": {
+    "claims": 10,
+    "claims_with_findings": 8,
+    "clean_claims": 2,
+    "expense_lines": 13,
+    "receipt_records": 10
+  },
+  "deterministic_evaluation": {
+    "detected_findings": 9,
+    "expected_findings": 9,
+    "f1": 1.0,
+    "false_negatives": 0,
+    "false_positives": 0,
+    "human_review_flags_match": true,
+    "precision": 1.0,
+    "recall": 1.0,
+    "rules": {
+      "R1": {
+        "detected": 3,
+        "expected": 3
+      },
+      "R2": {
+        "detected": 4,
+        "expected": 4
+      },
+      "R3": {
+        "detected": 2,
+        "expected": 2
+      }
+    },
+    "security_observations_counted_separately": true,
+    "true_positives": 9
+  },
+  "documentation": {
+    "automated_test_modules": 55,
+    "generated_request_schemas": 5,
+    "internal_links_verified": 25,
+    "primary_documents_verified": 8,
+    "runtime_configuration_fields": 10,
+    "verified_http_routes": 26
+  },
+  "evaluation_date": "2026-11-28",
+  "evidence_sha256": {
+    "data/ClaimFlow_Synthetic_Claims.xlsx": "3767eef26d0da747d537fc8ccf8c031926d178134b5c62694e6e607ac971c51a",
+    "docs/EVALUATION_REPORT.md": "6564ea9a7ebf79cc6f21808f9a3a5508db47298bfb06ee32692cde672b202ffd",
+    "docs/evaluation/integrated_docker_evaluation.json": "e2b0d7e78b3fe2fc35632728282a18573ddd40e14e9aa31164f9386b9dd6f663"
+  },
+  "historical_ai_evaluation": {
+    "average_processing_seconds": 3.13,
+    "evaluation_date": "2026-11-26",
+    "improved_verified_receipts": 5,
+    "initial_verified_receipts": 2,
+    "live_alternative_model_failover_verified": false,
+    "models_evaluated": 6,
+    "models_passed": 4,
+    "provider_attempts": 8,
+    "provider_http_503_failures": 3,
+    "receipt_sample_size": 5,
+    "recovered_operations": 3,
+    "selected_model": "gemini-3.5-flash-lite"
+  },
+  "live_http_acceptance": {
+    "checks": 192,
+    "environment": "local_firestore_emulator",
+    "failed": 0,
+    "metadata_mutation_scenarios": 10,
+    "passed": 192
+  },
+  "production_readiness": {
+    "final_release_image_verified": false,
+    "independent_security_assessment": false,
+    "production_deployment_verified": false,
+    "production_load_testing": false
+  },
+  "project": "ClaimFlow",
+  "release_gates": {
+    "dataset_distribution_authorised": false,
+    "feature_freeze_verified": true,
+    "final_container_acceptance": false,
+    "git_commit_verified": false,
+    "github_synchronisation_verified": false,
+    "local_engineering_acceptance": true,
+    "managed_cloud_deployment_verified": false
+  },
+  "release_status": "feature_frozen_mvp_release_candidate",
+  "repository_inspection": {
+    "independent_security_audit": false,
+    "inspected_files": 85,
+    "modified_tracked_files": 17,
+    "release_files": 85,
+    "scope": "changed_files_selected_pattern_inspection",
+    "selected_credential_pattern_findings": 0,
+    "sensitive_release_filenames": 0,
+    "status": "passed",
+    "tracked_sensitive_filenames": 0,
+    "unreviewed_files": 0,
+    "untracked_files": 68,
+    "whitespace_findings": 0
+  },
+  "synthetic_data_only": true
+}

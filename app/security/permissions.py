@@ -14,6 +14,9 @@ class Action(str, Enum):
     CORRECT = "correct"
     REVIEW = "review"
     APPROVE = "approve"
+    REJECT = "reject"
+    INSPECT = "inspect"
+    LOAD_FINDINGS = "load_findings"
     VIEW_AUDIT = "view_audit"
 
 
@@ -26,7 +29,10 @@ PERMISSIONS = {
     Role.REVIEWER: {
         Action.VIEW,
         Action.REVIEW,
-        Action.APPROVE
+        Action.APPROVE,
+        Action.REJECT,
+        Action.INSPECT,
+        Action.LOAD_FINDINGS
     },
     Role.ADMIN: {
         Action.VIEW,

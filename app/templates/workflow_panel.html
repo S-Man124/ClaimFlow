@@ -1,0 +1,306 @@
+<!-- ======================================================
+     CLAIMFLOW INTERACTIVE REVIEWER WORKSPACE
+     ======================================================
+
+     Uses authenticated browser sessions and session-bound
+     CSRF protection.
+
+     All persisted content is rendered as text.
+     Financial validation does not constitute approval.
+     ====================================================== -->
+
+<style>
+    #workflow-panel {
+        border-top: 4px solid #3266a8;
+    }
+
+    .wf-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: end;
+        gap: 14px;
+        margin: 20px 0;
+    }
+
+    .wf-field {
+        flex: 1;
+        min-width: 220px;
+    }
+
+    .wf-field label {
+        display: block;
+        font-weight: 600;
+        margin-bottom: 8px;
+    }
+
+    .wf-field select,
+    .wf-field textarea {
+        width: 100%;
+        padding: 12px;
+        border: 1px solid #cbd5e1;
+        border-radius: 8px;
+        font: inherit;
+        background: white;
+    }
+
+    .wf-button {
+        padding: 12px 18px;
+        border: 0;
+        border-radius: 8px;
+        background: #142744;
+        color: white;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+    }
+
+    .wf-button:hover:not(:disabled) {
+        background: #254b7a;
+    }
+
+    .wf-button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+    }
+
+    .wf-message {
+        padding: 12px;
+        border-radius: 6px;
+        background: #eef4fb;
+        margin: 14px 0;
+        overflow-wrap: anywhere;
+    }
+
+    .wf-message[data-kind="error"] {
+        background: #fff1f0;
+        color: #8b1e17;
+        border-left: 4px solid #b42318;
+    }
+
+    .wf-message[data-kind="success"] {
+        background: #e8f5ec;
+        color: #246b3b;
+    }
+
+    .wf-summary {
+        display: grid;
+        grid-template-columns:
+            repeat(auto-fit, minmax(180px, 1fr));
+        gap: 14px;
+        margin: 20px 0;
+    }
+
+    .wf-card {
+        padding: 16px;
+        border: 1px solid #dce4ee;
+        border-radius: 8px;
+        background: #f8fafc;
+        overflow-wrap: anywhere;
+    }
+
+    .wf-card strong {
+        display: block;
+        margin-top: 8px;
+        font-size: 19px;
+    }
+
+    .wf-finding {
+        padding: 16px;
+        border: 1px solid #dce4ee;
+        border-left: 4px solid #d6a23a;
+        border-radius: 8px;
+        margin: 12px 0;
+        overflow-wrap: anywhere;
+    }
+
+    .wf-finding[data-state="resolved"] {
+        border-left-color: #246b3b;
+    }
+
+    .wf-finding[data-state="waived"] {
+        border-left-color: #64748b;
+    }
+
+    .wf-status {
+        display: inline-block;
+        padding: 6px 10px;
+        border-radius: 5px;
+        background: #fff0d4;
+        color: #805200;
+        font-weight: 600;
+    }
+
+    .wf-status[data-state="approved"],
+    .wf-status[data-state="resolved"] {
+        background: #e8f5ec;
+        color: #246b3b;
+    }
+
+    .wf-status[data-state="rejected"] {
+        background: #fff1f0;
+        color: #8b1e17;
+    }
+
+    .wf-status[data-state="ready_for_review"] {
+        background: #e8effa;
+        color: #254b7a;
+    }
+
+    #workflow-panel h3 {
+        margin-top: 26px;
+    }
+
+    #workflow-panel [hidden] {
+        display: none !important;
+    }
+
+    @media (max-width: 700px) {
+        .wf-toolbar {
+            align-items: stretch;
+            flex-direction: column;
+        }
+
+        .wf-field {
+            min-width: 0;
+        }
+    }
+</style>
+
+<section id="workflow-panel">
+
+    <h2>Claim Review Workspace</h2>
+
+    <p class="muted">
+        Review persisted financial findings, supporting
+        evidence and current claim workflow states.
+    </p>
+
+    <input
+        type="hidden"
+        id="wf-csrf-token"
+        value="{{ csrf_token | e }}"
+    >
+
+    <div class="wf-toolbar">
+
+        <div class="wf-field">
+
+            <label for="wf-claim-select">
+                Select claim
+            </label>
+
+            <select id="wf-claim-select" disabled>
+                <option value="">Loading claims...</option>
+            </select>
+
+        </div>
+
+        <button
+            type="button"
+            class="wf-button"
+            id="wf-load-baselines"
+            disabled
+        >
+            Initialise Verified Baselines
+        </button>
+
+        <button
+            type="button"
+            class="wf-button"
+            id="wf-refresh"
+            disabled
+        >
+            Refresh Claim
+        </button>
+
+    </div>
+
+    <div
+        id="wf-message"
+        class="wf-message"
+        role="status"
+        aria-live="polite"
+    >
+        Loading reviewer workspace...
+    </div>
+
+    <div id="wf-content" hidden>
+
+        <h3 id="wf-claim-title">Claim details</h3>
+
+        <span
+            id="wf-claim-status"
+            class="wf-status"
+        ></span>
+
+        <div class="wf-summary" id="wf-summary"></div>
+
+        <h3>Expense Lines</h3>
+
+        <p class="muted">
+            Original receipt values and financial findings
+            are preserved for historical reference.
+            Current results reflect recorded finding states.
+            Finding resolution does not constitute final
+            claim approval.
+        </p>
+
+        <div class="table-wrap">
+
+            <table>
+
+                <thead>
+                    <tr>
+                        <th>Line</th>
+                        <th>Category</th>
+                        <th>Claimed (USD)</th>
+                        <th>Original Receipt (USD)</th>
+                        <th>Expense Date</th>
+                        <th>Original Receipt Date</th>
+                        <th>Original Document</th>
+                        <th>Original Result</th>
+                        <th>Current Result</th>
+                        <th>Resolved Findings</th>
+                        <th>Outstanding Findings</th>
+                    </tr>
+                </thead>
+
+                <tbody id="wf-lines"></tbody>
+
+            </table>
+
+        </div>
+
+        <h3>Current Financial Findings</h3>
+
+        <div id="wf-findings"></div>
+
+        <h3>Security Observations</h3>
+
+        <div id="wf-security"></div>
+
+        <!-- Extension points for subsequent workflow stages. -->
+
+        <div id="wf-corrections"></div>
+
+        <div id="wf-review-controls"></div>
+
+        <div id="wf-decision-controls"></div>
+
+        <div class="notice">
+
+            <strong>Human decision authority</strong>
+
+            <p>
+                Financial validation and AI analysis
+                are advisory. Only authorised human
+                reviewers may approve or reject claims.
+            </p>
+
+        </div>
+
+    </div>
+
+</section>
+
+<script src="/static/workflow_panel.js" defer></script>

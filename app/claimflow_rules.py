@@ -47,7 +47,23 @@ def validate_workbook(path):
             )
 
             # R1: Every expense line requires a receipt.
-            if receipt is None:
+            # A metadata row without a document reference is
+            # not sufficient evidence of a submitted receipt.
+            claim_document = claim.get("document_file")
+
+            receipt_document = (
+                receipt.get("document_file")
+                if receipt is not None
+                else None
+            )
+
+            if (
+                receipt is None
+                or not isinstance(claim_document, str)
+                or not claim_document.strip()
+                or not isinstance(receipt_document, str)
+                or not receipt_document.strip()
+            ):
                 findings.append({
                     "claim_id": claim_id,
                     "line_id": line_id,

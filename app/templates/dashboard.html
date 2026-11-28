@@ -319,9 +319,11 @@
             </p>
         </div>
 
+        {% include "workflow_panel.html" %}
+
         <div class="metrics">
             <div class="metric">
-                Validation findings
+                Original validation findings
                 <strong>{{ findings | length }}</strong>
             </div>
             <div class="metric">
@@ -330,7 +332,7 @@
             </div>
             <div class="metric">
                 Audit events
-                <strong>{{ audit_events | length }}</strong>
+                <strong>{{ audit_event_count }}</strong>
             </div>
         </div>
 
@@ -893,22 +895,23 @@
                 </p>
             </div>
 
-            <h3>Inspection Audit Events</h3>
+            <h3>Inspection Audit Summary</h3>
 
-            {% for event in inspection_result.audit_events %}
-                <p>
-                    <strong>{{ event.event_type }}</strong>
-                    — {{ event.timestamp }}
-                </p>
-            {% else %}
-                <p>No inspection audit events.</p>
-            {% endfor %}
+            <p>
+                Generated audit events:
+                {{ inspection_result.audit_event_count }}
+            </p>
+
+            <p>
+                Raw audit records are restricted to
+                administrators.
+            </p>
         </section>
         {% endif %}
 
 
         <section>
-            <h2>Validation Findings</h2>
+            <h2>Original Baseline Validation Findings</h2>
             <div class="table-wrap">
                 <table>
                     <thead>
@@ -957,33 +960,22 @@
         </section>
 
         <section>
-            <h2>Audit Events</h2>
-            <div class="table-wrap">
-                <table>
-                    <thead>
-                        <tr>
-                            <th>Time (UTC)</th>
-                            <th>Claim</th>
-                            <th>Event</th>
-                            <th>Actor</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {% for event in audit_events %}
-                        <tr>
-                            <td>{{ event.timestamp }}</td>
-                            <td>{{ event.claim_id }}</td>
-                            <td>{{ event.event_type }}</td>
-                            <td>{{ event.actor_id }}</td>
-                        </tr>
-                        {% else %}
-                        <tr>
-                            <td colspan="4">No audit events.</td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
+            <h2>Audit Summary</h2>
+
+            <p>
+                Generated audit events:
+                {{ audit_event_count }}
+            </p>
+
+            <p>
+                Raw audit records are restricted to
+                administrators.
+            </p>
+
+            <p>
+                Security observations remain available
+                for human review.
+            </p>
         </section>
     </main>
 </body>

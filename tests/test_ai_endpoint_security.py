@@ -10,6 +10,11 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.ai_config import AI_RECEIPT_ENABLED_ENV
 
+from browser_auth_support import (
+    BROWSER_TOKEN,
+    browser_auth_environment,
+)
+
 
 # ============================================================
 # SYNTHETIC TEST CONFIGURATION
@@ -18,7 +23,7 @@ from app.ai_config import AI_RECEIPT_ENABLED_ENV
 API_ENDPOINT = "/api/v1/receipts/inspect"
 DASHBOARD_ENDPOINT = "/dashboard/receipts/inspect"
 
-API_KEY = "synthetic-endpoint-test-key"
+API_KEY = BROWSER_TOKEN
 
 AI_TARGET = (
     "app.ai_receipt_service.extract_receipt_evidence"
@@ -60,9 +65,14 @@ AUTHORISATION_CASES = [
 def client(monkeypatch):
     """Configure an isolated authenticated test environment."""
 
+    # Individual browser and REST API authentication.
+    for name, value in browser_auth_environment().items():
+        monkeypatch.setenv(name, value)
+
+    # Legacy credentials must never grant authenticated access.
     monkeypatch.setenv(
         "CLAIMFLOW_DEMO_API_KEY",
-        API_KEY,
+        "synthetic-legacy-test-key",
     )
 
     monkeypatch.setenv(
@@ -156,7 +166,7 @@ def login_and_get_csrf(client):
 
     login = client.post(
         "/login",
-        data={"api_key": API_KEY},
+        data={"api_key": BROWSER_TOKEN},
         follow_redirects=False,
     )
 
@@ -449,4 +459,6 @@ def test_api_ai_cannot_clear_security_warning(
     assert result["ai_analysis"]["status"] == "success"
     assert result["needs_human_review"] is True
     assert len(result["security_observations"]) == 1
-    assert len(result["audit_events"]) == 1
+    assert result["audit_event_count"] == 1
+    assert result["audit_visible"] is False
+    assert "audit_events" not in result

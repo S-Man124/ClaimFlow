@@ -29,13 +29,101 @@ def get_db():
     return _client
 
 
+# ============================================================
+# TRANSACTIONAL FINDING BASELINE PROTECTION
+# ============================================================
+
+def _create_finding_if_missing_body(
+    transaction,
+    reference,
+    finding,
+):
+    """Create a baseline finding without overwriting existing evidence.
+
+    Firestore retries the transaction if a concurrent operation
+    changes the document before the transaction commits.
+    """
+
+    snapshot = reference.get(transaction=transaction)
+
+    if snapshot.exists:
+
+        # Existing findings may contain participant corrections,
+        # reviewer decisions and other workflow metadata.
+        # Preserve the entire existing record.
+
+        existing = snapshot.to_dict()
+
+        # Reject unexpected document identifier collisions.
+
+        for field in ("claim_id", "line_id", "rule_id"):
+
+            if existing.get(field) != finding.get(field):
+                raise ValueError("Finding identity conflict")
+
+        return False
+
+    # New findings always begin in the open state.
+    # Incoming pipeline data cannot choose a workflow state.
+
+    baseline = dict(finding)
+    baseline["state"] = "open"
+
+    transaction.create(reference, baseline)
+
+    return True
+
+
+# Apply Firestore transaction management separately from
+# the business logic so unit tests can exercise the same
+# implementation without depending on private SDK attributes.
+
+_create_finding_if_missing = firestore.transactional(
+    _create_finding_if_missing_body
+)
+
+
 def save_results(results: dict) -> dict:
-    """Store pipeline results; returns how many records of each kind were saved."""
+    """Process pipeline records while preserving existing findings.
+
+    Returned counts represent processed input records,
+    not exclusively newly created documents.
+    """
+    # Legacy callers may persist audit-only records.
+    # Financial findings and security observations must use
+    # the trusted transactional baseline service.
+
+    if results.get("findings") or results.get("security_observations"):
+
+        raise ValueError(
+            "Baseline records require the trusted baseline service"
+        )
+
     db = get_db()
 
+    # Persist findings using create-if-missing transactions.
+    # Never merge the original dataset into an existing finding.
+
+    for finding in results.get("findings", []):
+
+        finding_id = (
+            f"{finding['line_id']}-{finding['rule_id']}"
+        )
+
+        reference = (
+            db.collection("findings").document(finding_id)
+        )
+
+        _create_finding_if_missing(
+            db.transaction(),
+            reference,
+            finding,
+        )
+
+    # Security observations and audit events retain their
+    # existing batch persistence behaviour.
+
     ops = []
-    for f in results.get("findings", []):
-        ops.append(("findings", f"{f['line_id']}-{f['rule_id']}", f, True))
     for o in results.get("security_observations", []):
         ops.append(
             ("security_observations", f"{o['line_id']}-{o['observation_type']}", o, False)
@@ -46,7 +134,22 @@ def save_results(results: dict) -> dict:
     for i in range(0, len(ops), _MAX_BATCH_WRITES):
         batch = db.batch()
         for collection, doc_id, data, merge in ops[i:i + _MAX_BATCH_WRITES]:
-            batch.set(db.collection(collection).document(doc_id), data, merge=merge)
+
+            reference = db.collection(collection).document(doc_id)
+
+            if collection == "audit_events":
+
+                # Audit records are append-only through this storage layer.
+                # An existing event ID must never be overwritten.
+                # Firestore rejects the batch if the document already exists.
+                batch.create(reference, data)
+
+            else:
+
+                # Preserve existing findings and security observation
+                # behaviour until transactional workflows are introduced.
+                batch.set(reference, data, merge=merge)
+
         batch.commit()
 
     return {

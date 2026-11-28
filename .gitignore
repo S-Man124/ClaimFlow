@@ -18,3 +18,15 @@ firebase.json
 *.log
 *.tmp
 *.bak
+
+# Private credentials and runtime identity configuration
+credentials.json
+service-account*.json
+service_account*.json
+runtime.private.json
+*.private.json
+*.pem
+*.key
+*.p12
+*.pfx
+venv/
